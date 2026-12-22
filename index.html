@@ -335,7 +335,7 @@
     </main>
 
     <!-- 커스텀 알림/토스트 메시지 컨테이너 (alert 대신 사용) -->
-    <div id="toast-container" class="fixed top-16 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+    <div id="toast-container" class="fixed top-16 right-5 z-[70] flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- 커스텀 확인 모달 -->
     <div id="confirm-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
@@ -450,6 +450,7 @@
                     <button id="btn-ai-refresh-prompt" class="px-2 py-1 text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg transition-colors">프롬프트 자동 갱신</button>
                 </div>
                 <textarea id="ai-prompt-input" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-fuchsia-500 resize-none" placeholder="원하는 재질, 조명, 날씨, 디테일을 입력하세요..."></textarea>
+                <div id="ai-error-box" class="hidden rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-[11px] text-rose-200 leading-relaxed"></div>
                 <div class="flex items-center justify-end gap-2">
                     <button id="btn-ai-download" class="hidden px-3.5 py-2 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition-colors items-center gap-1.5">
                         <i data-lucide="download" class="w-3.5 h-3.5"></i> 결과 이미지 저장
@@ -1972,6 +1973,18 @@
         const btnAiModeInterior = document.getElementById('btn-ai-mode-interior');
         const btnAiGenerate = document.getElementById('btn-ai-generate');
         const btnAiDownload = document.getElementById('btn-ai-download');
+        const aiErrorBox = document.getElementById('ai-error-box');
+
+        function setAiError(msg) {
+            if (!aiErrorBox) return;
+            if (!msg) {
+                aiErrorBox.textContent = '';
+                aiErrorBox.classList.add('hidden');
+            } else {
+                aiErrorBox.textContent = msg;
+                aiErrorBox.classList.remove('hidden');
+            }
+        }
 
         function buildAiPrompt() {
             const styleMap = {
@@ -2065,11 +2078,13 @@
 
                 const apiKey = (aiApiKeyInput?.value || localStorage.getItem(API_KEY_STORAGE) || '').trim();
                 if (!apiKey) {
+                    setAiError('상단에 Gemini API 키를 입력하고 "저장" 버튼을 눌러주세요.');
                     showToast('상단에 Gemini API 키를 입력하고 저장해주세요.', 'error');
                     if (aiApiKeyInput) aiApiKeyInput.focus();
                     return;
                 }
                 localStorage.setItem(API_KEY_STORAGE, apiKey);
+                setAiError('');
 
                 aiLoadingOverlay.classList.remove('hidden');
                 aiLoadingOverlay.classList.add('flex');
@@ -2102,12 +2117,15 @@
                     });
                     const result = await res.json();
                     if (!res.ok) {
-                        throw new Error(result?.error?.message || `API 오류 (${res.status})`);
+                        const detail = result?.error?.message || `API 오류 (${res.status})`;
+                        throw new Error(detail);
                     }
-                    const imgPart = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                    const parts = result?.candidates?.[0]?.content?.parts || [];
+                    const imgPart = parts.find(p => p.inlineData?.data);
 
-                    if (!imgPart?.inlineData?.data) {
-                        throw new Error('이미지 생성 결과가 비어 있습니다.');
+                    if (!imgPart) {
+                        const textPart = parts.find(p => p.text)?.text;
+                        throw new Error(textPart ? `이미지 대신 텍스트가 반환되었습니다: ${textPart}` : '이미지 생성 결과가 비어 있습니다.');
                     }
 
                     currentResultDataUrl = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
@@ -2116,8 +2134,10 @@
                     aiResultPlaceholder.classList.add('hidden');
                     btnAiDownload.classList.remove('hidden');
                     btnAiDownload.classList.add('flex');
+                    setAiError('');
                     showToast(`${currentAiMode === 'interior' ? '인테리어' : '건축 외관'} 실사 렌더링이 완료되었습니다!`, 'success');
                 } catch (err) {
+                    setAiError(`오류: ${err.message}`);
                     showToast(`AI 렌더링 오류: ${err.message}`, 'error');
                 } finally {
                     aiLoadingOverlay.classList.add('hidden');

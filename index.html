@@ -394,6 +394,20 @@
                 </div>
             </div>
 
+            <!-- Gemini API 키 설정 바 (브라우저 localStorage 안전 저장) -->
+            <div class="bg-slate-950/80 border border-slate-700/80 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-[11px] text-slate-300 shrink-0">
+                    <i data-lucide="key-round" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span class="font-semibold">Gemini API 키</span>
+                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-sky-400 hover:underline text-[10px]">키 발급받기 ↗</a>
+                </div>
+                <div class="flex items-center gap-1.5 flex-1 sm:max-w-md">
+                    <input type="password" id="ai-api-key-input" placeholder="AIza... (이 브라우저에만 안전하게 저장됩니다)" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-amber-400">
+                    <button type="button" id="btn-ai-save-key" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-600 hover:bg-amber-500 text-white transition-colors shrink-0">저장</button>
+                    <button type="button" id="btn-ai-clear-key" class="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors shrink-0" title="저장된 API 키 삭제">삭제</button>
+                </div>
+            </div>
+
             <!-- 스타일 및 프롬프트 설정 -->
             <div class="bg-slate-800/60 border border-slate-700/80 rounded-xl p-3 flex flex-col gap-2.5">
                 <!-- 모드 전환: 외관(건축) vs 인테리어 -->
@@ -1917,6 +1931,33 @@
         let currentAiSourceBase64 = null;
         let currentAiMode = 'arch'; // 'arch' | 'interior'
 
+        const API_KEY_STORAGE = 'plan3d_gemini_api_key';
+        const aiApiKeyInput = document.getElementById('ai-api-key-input');
+        const btnAiSaveKey = document.getElementById('btn-ai-save-key');
+        const btnAiClearKey = document.getElementById('btn-ai-clear-key');
+
+        if (aiApiKeyInput) {
+            aiApiKeyInput.value = localStorage.getItem(API_KEY_STORAGE) || '';
+        }
+        if (btnAiSaveKey) {
+            btnAiSaveKey.addEventListener('click', () => {
+                const key = (aiApiKeyInput.value || '').trim();
+                if (!key) {
+                    showToast('API 키를 입력해주세요.', 'info');
+                    return;
+                }
+                localStorage.setItem(API_KEY_STORAGE, key);
+                showToast('Gemini API 키가 이 브라우저에 저장되었습니다.', 'success');
+            });
+        }
+        if (btnAiClearKey) {
+            btnAiClearKey.addEventListener('click', () => {
+                localStorage.removeItem(API_KEY_STORAGE);
+                if (aiApiKeyInput) aiApiKeyInput.value = '';
+                showToast('저장된 API 키가 삭제되었습니다.', 'info');
+            });
+        }
+
         const aiModal = document.getElementById('ai-render-modal');
         const aiSourceImg = document.getElementById('ai-source-img');
         const aiResultImg = document.getElementById('ai-result-img');
@@ -2022,13 +2063,20 @@
                     return;
                 }
 
+                const apiKey = (aiApiKeyInput?.value || localStorage.getItem(API_KEY_STORAGE) || '').trim();
+                if (!apiKey) {
+                    showToast('상단에 Gemini API 키를 입력하고 저장해주세요.', 'error');
+                    if (aiApiKeyInput) aiApiKeyInput.focus();
+                    return;
+                }
+                localStorage.setItem(API_KEY_STORAGE, apiKey);
+
                 aiLoadingOverlay.classList.remove('hidden');
                 aiLoadingOverlay.classList.add('flex');
                 btnAiGenerate.disabled = true;
 
                 try {
-                    const apiKey = "";
-                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`;
                     const payload = {
                         contents: [{
                             role: 'user',
@@ -2053,6 +2101,9 @@
                         body: JSON.stringify(payload)
                     });
                     const result = await res.json();
+                    if (!res.ok) {
+                        throw new Error(result?.error?.message || `API 오류 (${res.status})`);
+                    }
                     const imgPart = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
 
                     if (!imgPart?.inlineData?.data) {
@@ -2067,7 +2118,7 @@
                     btnAiDownload.classList.add('flex');
                     showToast(`${currentAiMode === 'interior' ? '인테리어' : '건축 외관'} 실사 렌더링이 완료되었습니다!`, 'success');
                 } catch (err) {
-                    showToast('AI 실사 렌더링 호출 중 오류가 발생했습니다.', 'error');
+                    showToast(`AI 렌더링 오류: ${err.message}`, 'error');
                 } finally {
                     aiLoadingOverlay.classList.add('hidden');
                     aiLoadingOverlay.classList.remove('flex');

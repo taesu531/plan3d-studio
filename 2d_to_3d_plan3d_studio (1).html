@@ -1,0 +1,2241 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plan3D Studio - 2D 도면 3D 변환기</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Inter & Noto Sans KR) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Three.js & Controls & Exporters -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/OBJExporter.js"></script>
+
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        
+        /* 슬라이더 스타일 */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            margin-top: -5px;
+            box-shadow: 0 0 0 2px #1e293b;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #475569;
+            border-radius: 2px;
+        }
+        canvas {
+            display: block;
+            touch-action: none;
+        }
+        .tool-btn.active {
+            background-color: #2563eb;
+            color: white;
+            border-color: #3b82f6;
+        }
+        .tool-btn.active-landscape {
+            background-color: #059669;
+            color: white;
+            border-color: #10b981;
+        }
+        .tool-btn.active-opening {
+            background-color: #d97706;
+            color: white;
+            border-color: #f59e0b;
+        }
+        .tool-btn.active-furniture {
+            background-color: #7c3aed;
+            color: white;
+            border-color: #8b5cf6;
+        }
+        .preset-btn.active {
+            background-color: #3b82f6;
+            color: white;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 h-screen flex flex-col">
+
+    <!-- 상단 헤더 / 툴바 -->
+    <header class="bg-slate-800 border-b border-slate-700 px-2.5 sm:px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-20 shadow-md">
+        <!-- 로고 -->
+        <div class="flex items-center gap-2 shrink-0">
+            <div class="bg-blue-600 p-1.5 rounded-lg shadow-inner">
+                <i data-lucide="box" class="w-4 h-4 text-white"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-sm leading-tight tracking-tight text-white">Plan3D <span class="text-blue-400">Studio</span></h1>
+                <p class="text-[10px] text-slate-400 hidden sm:block">PBR 질감 · 태양광 · 조경 시뮬레이터</p>
+            </div>
+        </div>
+
+        <!-- 중앙: 2D 편집 도구 (모바일 가로 스크롤 지원) -->
+        <div class="flex items-center gap-1 bg-slate-900/70 p-1 rounded-xl border border-slate-700/80 overflow-x-auto max-w-full order-3 lg:order-2 w-full lg:w-auto">
+            <!-- 벽 그리기 / 지우기 -->
+            <button id="btn-tool-draw" class="tool-btn active shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-transparent transition-all hover:bg-slate-700" title="마우스 드래그로 벽 그리기">
+                <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i>
+                <span>벽</span>
+            </button>
+            <button id="btn-tool-erase" class="tool-btn shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-slate-300 transition-all hover:bg-slate-700" title="벽 또는 조경 요소를 클릭하여 삭제">
+                <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+                <span>지우개</span>
+            </button>
+
+            <div class="h-5 w-px bg-slate-700 mx-0.5 shrink-0"></div>
+
+            <!-- 조경 배치 도구 -->
+            <button id="btn-tool-broadleaf" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-emerald-300 transition-all hover:bg-slate-700" title="클릭하여 활엽수 배치">
+                <i data-lucide="trees" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">활엽수</span>
+            </button>
+            <button id="btn-tool-pine" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-emerald-300 transition-all hover:bg-slate-700" title="클릭하여 침엽수/소나무 배치">
+                <i data-lucide="tree-pine" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">소나무</span>
+            </button>
+            <button id="btn-tool-bush" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-emerald-300 transition-all hover:bg-slate-700" title="클릭하여 관목/덤불 배치">
+                <i data-lucide="sprout" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">관목</span>
+            </button>
+            <button id="btn-tool-garden" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-emerald-300 transition-all hover:bg-slate-700" title="클릭하여 정원/화단 배치">
+                <i data-lucide="flower-2" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">화단</span>
+            </button>
+
+            <div class="h-5 w-px bg-slate-700 mx-0.5 shrink-0"></div>
+
+            <!-- 문 / 창문 도구 -->
+            <button id="btn-tool-door" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-amber-300 transition-all hover:bg-slate-700" title="벽 위를 클릭하여 문 배치">
+                <i data-lucide="door-open" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">문</span>
+            </button>
+            <button id="btn-tool-window" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-sky-300 transition-all hover:bg-slate-700" title="벽 위를 클릭하여 창문 배치">
+                <i data-lucide="app-window" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">창문</span>
+            </button>
+
+            <div class="h-5 w-px bg-slate-700 mx-0.5 shrink-0"></div>
+
+            <!-- 가구 배치 도구 -->
+            <button id="btn-tool-sofa" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-violet-300 transition-all hover:bg-slate-700" title="클릭하여 소파 배치 (R키로 회전)">
+                <i data-lucide="sofa" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">소파</span>
+            </button>
+            <button id="btn-tool-bed" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-violet-300 transition-all hover:bg-slate-700" title="클릭하여 침대 배치 (R키로 회전)">
+                <i data-lucide="bed-double" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">침대</span>
+            </button>
+            <button id="btn-tool-table" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-violet-300 transition-all hover:bg-slate-700" title="클릭하여 식탁 배치 (R키로 회전)">
+                <i data-lucide="utensils" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">식탁</span>
+            </button>
+            <button id="btn-tool-desk" class="tool-btn shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-transparent text-violet-300 transition-all hover:bg-slate-700" title="클릭하여 책상 배치 (R키로 회전)">
+                <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">책상</span>
+            </button>
+            
+            <div class="h-5 w-px bg-slate-700 mx-0.5 shrink-0"></div>
+
+            <!-- 벽 속성 슬라이더 -->
+            <div class="flex items-center gap-2.5 px-1.5 shrink-0">
+                <div class="flex items-center gap-1.5">
+                    <label for="slider-height" class="text-[11px] text-slate-400 whitespace-nowrap">높이 <span id="val-height" class="text-blue-400 font-semibold w-7 inline-block">2.6m</span></label>
+                    <input type="range" id="slider-height" min="1.0" max="5.0" step="0.1" value="2.6" class="w-12 sm:w-16">
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <label for="slider-thickness" class="text-[11px] text-slate-400 whitespace-nowrap">두께 <span id="val-thickness" class="text-blue-400 font-semibold w-8 inline-block">0.20m</span></label>
+                    <input type="range" id="slider-thickness" min="0.05" max="0.6" step="0.05" value="0.2" class="w-12 sm:w-16">
+                </div>
+            </div>
+        </div>
+
+        <!-- 우측: 샘플 & 파일 입출력 -->
+        <div class="flex items-center gap-1.5 order-2 lg:order-3 shrink-0">
+            <!-- 샘플 드롭다운 -->
+            <div class="relative group">
+                <button class="flex items-center gap-1 px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs font-medium transition-colors border border-slate-600">
+                    <i data-lucide="layout-template" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span>샘플</span>
+                    <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
+                </button>
+                <div class="absolute right-0 mt-1 w-44 bg-slate-800 border border-slate-700 rounded-xl shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 overflow-hidden">
+                    <button onclick="loadSample('studio')" class="w-full text-left px-3 py-2 text-xs hover:bg-slate-700 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span> 원룸 (스튜디오)
+                    </button>
+                    <button onclick="loadSample('apartment')" class="w-full text-left px-3 py-2 text-xs hover:bg-slate-700 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-blue-400"></span> 투룸 / 소형 아파트
+                    </button>
+                    <button onclick="loadSample('office')" class="w-full text-left px-3 py-2 text-xs hover:bg-slate-700 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-amber-400"></span> 오픈형 오피스
+                    </button>
+                </div>
+            </div>
+
+            <!-- 전체 초기화 -->
+            <button id="btn-clear" class="p-1.5 bg-slate-700 hover:bg-rose-600/80 text-slate-300 hover:text-white rounded-lg transition-colors border border-slate-600" title="도면 및 조경 전체 초기화">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+
+            <div class="h-5 w-px bg-slate-700 mx-0.5"></div>
+
+            <!-- JSON 저장 / 불러오기 -->
+            <button id="btn-save-json" class="flex items-center gap-1 px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs font-medium transition-colors border border-slate-600" title="JSON 파일로 저장">
+                <i data-lucide="save" class="w-3.5 h-3.5 text-sky-400"></i>
+                <span class="hidden sm:inline">저장</span>
+            </button>
+            <label class="flex items-center gap-1 px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs font-medium transition-colors border border-slate-600 cursor-pointer" title="JSON 도면 불러오기">
+                <i data-lucide="folder-open" class="w-3.5 h-3.5 text-amber-400"></i>
+                <span class="hidden sm:inline">열기</span>
+                <input type="file" id="input-load-json" accept=".json" class="hidden">
+            </label>
+
+            <!-- OBJ 내보내기 -->
+            <button id="btn-export-obj" class="flex items-center gap-1 px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-xs font-medium transition-colors shadow-sm" title="3D 모델(.obj) 다운로드">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span class="hidden md:inline">OBJ</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 메인 분할 화면 -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+        
+        <!-- 왼쪽: 2D 평면도 편집기 -->
+        <section class="w-full lg:w-[44%] h-1/2 lg:h-full relative bg-[#f8fafc] border-b lg:border-b-0 lg:border-r border-slate-700 flex flex-col">
+            <!-- 2D 오버레이 라벨 -->
+            <div class="absolute top-3 left-3 z-10 flex items-center gap-2 pointer-events-none">
+                <span class="bg-slate-900/85 backdrop-blur text-white text-xs font-semibold px-2.5 py-1 rounded-md shadow flex items-center gap-1.5">
+                    <i data-lucide="grid" class="w-3.5 h-3.5 text-blue-400"></i> 2D 평면도 & 조경 편집기
+                </span>
+                <span class="bg-white/90 backdrop-blur text-slate-600 text-[11px] font-medium px-2 py-1 rounded-md shadow border border-slate-200 hidden sm:inline">
+                    그리드 스냅: 0.5m
+                </span>
+            </div>
+
+            <!-- 2D 캔버스 안내 -->
+            <div class="absolute bottom-3 left-3 z-10 pointer-events-none">
+                <div id="status-2d" class="bg-slate-900/85 backdrop-blur text-slate-200 text-[11px] px-3 py-1.5 rounded-full shadow flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+                    마우스를 클릭하고 드래그하여 벽을 그리세요.
+                </div>
+            </div>
+
+            <!-- 2D 좌표 및 객체 개수 표시 -->
+            <div class="absolute bottom-3 right-3 z-10 pointer-events-none">
+                <div class="bg-white/95 backdrop-blur text-slate-700 text-[11px] font-mono px-2.5 py-1 rounded-md shadow border border-slate-200">
+                    벽: <span id="wall-count" class="font-bold text-blue-600">0</span> | 개구부: <span id="opening-count" class="font-bold text-amber-600">0</span> | 가구: <span id="furniture-count" class="font-bold text-violet-600">0</span> | 조경: <span id="landscape-count" class="font-bold text-emerald-600">0</span> | <span id="cursor-coords">0.0m, 0.0m</span>
+                </div>
+            </div>
+
+            <div id="container-2d" class="flex-1 w-full h-full relative cursor-crosshair">
+                <canvas id="canvas-2d"></canvas>
+            </div>
+        </section>
+
+        <!-- 오른쪽: 실시간 3D 뷰어 -->
+        <section class="w-full lg:w-[56%] h-1/2 lg:h-full relative bg-slate-950 flex flex-col">
+            <!-- 3D 오버레이 라벨 -->
+            <div class="absolute top-3 left-3 z-10 flex items-center gap-2 pointer-events-none">
+                <span class="bg-slate-900/85 backdrop-blur border border-slate-700 text-white text-xs font-semibold px-2.5 py-1 rounded-md shadow flex items-center gap-1.5">
+                    <i data-lucide="cuboid" class="w-3.5 h-3.5 text-emerald-400"></i> 실시간 3D 뷰어
+                </span>
+                <span id="time-badge" class="bg-amber-500/20 backdrop-blur border border-amber-400/40 text-amber-200 text-[11px] font-mono font-semibold px-2.5 py-1 rounded-md shadow flex items-center gap-1.5">
+                    ☀️ 13:00 (낮)
+                </span>
+            </div>
+
+            <!-- 3D 시점 전환 컨트롤 -->
+            <div class="absolute top-3 right-3 z-10 flex items-center gap-1 bg-slate-900/85 backdrop-blur p-1 rounded-lg border border-slate-700 shadow-lg">
+                <button onclick="setCameraView('iso')" class="px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-blue-600 rounded transition-colors" title="아이소메트릭 3D 시점">3D 뷰</button>
+                <button onclick="setCameraView('top')" class="px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-blue-600 rounded transition-colors" title="위에서 내려다보는 평면 시점">탑뷰</button>
+                <button onclick="setCameraView('eye')" class="px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-blue-600 rounded transition-colors" title="내부 눈높이 시점">1인칭</button>
+                <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
+                <button id="btn-capture-png" class="px-2 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-600 hover:text-white rounded transition-colors flex items-center gap-1" title="현재 3D 뷰를 고해상도 PNG로 저장">
+                    <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">캡처</span>
+                </button>
+                <button id="btn-ai-render" class="px-2.5 py-1 text-[11px] font-semibold bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white rounded transition-all flex items-center gap-1 shadow-md" title="현재 3D 구도를 기반으로 AI 실사 건축 사진 생성">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                    <span>AI 실사화</span>
+                </button>
+            </div>
+
+            <!-- 3D 환경/재질/시간 컨트롤 패널 (하단 플로팅 도크) -->
+            <div class="absolute bottom-3 left-3 right-3 z-10 flex flex-col gap-2 pointer-events-none">
+                <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-xl p-2.5 shadow-2xl pointer-events-auto flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+                    
+                    <!-- 재질 선택 (벽 / 바닥) -->
+                    <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                        <div class="flex items-center gap-1.5 bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-700">
+                            <span class="text-slate-400">벽 재질</span>
+                            <select id="select-wall-mat" class="bg-transparent text-slate-100 font-medium focus:outline-none cursor-pointer">
+                                <option value="plaster" class="bg-slate-800">화이트 플라스터</option>
+                                <option value="concrete" class="bg-slate-800">노출 콘크리트</option>
+                                <option value="brick" class="bg-slate-800">붉은 벽돌</option>
+                                <option value="wood" class="bg-slate-800">우드 사이딩</option>
+                            </select>
+                        </div>
+                        <div class="flex items-center gap-1.5 bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-700">
+                            <span class="text-slate-400">바닥</span>
+                            <select id="select-floor-mat" class="bg-transparent text-slate-100 font-medium focus:outline-none cursor-pointer">
+                                <option value="grass" class="bg-slate-800">자연 잔디밭</option>
+                                <option value="wood" class="bg-slate-800">우드 마루</option>
+                                <option value="tile" class="bg-slate-800">타일 / 대리석</option>
+                                <option value="concrete" class="bg-slate-800">콘크리트 포장</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- 시간대 슬라이더 & 프리셋 -->
+                    <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                        <div class="flex items-center gap-1.5 bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-700" title="카메라 노출(Exposure) 조절">
+                            <span class="text-slate-400">노출</span>
+                            <input type="range" id="slider-exposure" min="0.5" max="2.0" step="0.05" value="1.05" class="w-12 sm:w-14">
+                        </div>
+                        <button id="btn-time-play" class="p-1.5 bg-slate-800 hover:bg-blue-600 text-slate-200 rounded-lg border border-slate-700 transition-colors" title="시간 자동 흐름 재생/정지">
+                            <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <input type="range" id="slider-time" min="0" max="24" step="0.05" value="13" class="w-20 sm:w-28">
+                        <div class="flex items-center gap-1">
+                            <button onclick="setTimeOfDay(7.5)" class="preset-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-200 border border-slate-700 transition-colors">아침</button>
+                            <button onclick="setTimeOfDay(13.0)" class="preset-btn active px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-200 border border-slate-700 transition-colors">낮</button>
+                            <button onclick="setTimeOfDay(18.25)" class="preset-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-orange-300 border border-slate-700 transition-colors">노을</button>
+                            <button onclick="setTimeOfDay(22.0)" class="preset-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition-colors">밤</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="container-3d" class="flex-1 w-full h-full relative"></div>
+        </section>
+    </main>
+
+    <!-- 커스텀 알림/토스트 메시지 컨테이너 (alert 대신 사용) -->
+    <div id="toast-container" class="fixed top-16 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 커스텀 확인 모달 -->
+    <div id="confirm-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+            <h3 class="text-base font-bold text-white mb-2 flex items-center gap-2">
+                <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400"></i>
+                도면 초기화 확인
+            </h3>
+            <p class="text-xs text-slate-300 leading-relaxed mb-5">현재 작업 중인 모든 벽과 조경 데이터가 삭제됩니다. 계속하시겠습니까?</p>
+            <div class="flex justify-end gap-2">
+                <button id="btn-modal-cancel" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 transition-colors">취소</button>
+                <button id="btn-modal-confirm" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white transition-colors">초기화</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI 실사 렌더링 모달 -->
+    <div id="ai-render-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full p-5 shadow-2xl max-h-[92vh] overflow-y-auto flex flex-col gap-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="bg-gradient-to-br from-violet-600 to-fuchsia-600 p-2 rounded-xl">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-white"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-white">AI 포토리얼리스틱 건축 렌더링</h3>
+                        <p class="text-[11px] text-slate-400">현재 3D 뷰어의 구조·조경·시간대를 바탕으로 실제 건축 사진처럼 변환합니다.</p>
+                    </div>
+                </div>
+                <button id="btn-ai-close" class="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- 원본 3D 캡처 vs AI 실사 결과 비교 영역 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="flex flex-col gap-1.5">
+                    <span class="text-[11px] font-semibold text-slate-400">원본 3D 뷰 (구도 가이드)</span>
+                    <div class="relative aspect-video bg-slate-950 rounded-xl overflow-hidden border border-slate-800">
+                        <img id="ai-source-img" class="w-full h-full object-cover" alt="원본 3D 캡처">
+                    </div>
+                </div>
+                <div class="flex flex-col gap-1.5">
+                    <span class="text-[11px] font-semibold text-fuchsia-300">AI 실사 렌더링 결과</span>
+                    <div class="relative aspect-video bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
+                        <img id="ai-result-img" class="w-full h-full object-cover hidden" alt="AI 실사 결과">
+                        <div id="ai-result-placeholder" class="text-center p-4">
+                            <i data-lucide="image" class="w-8 h-8 text-slate-600 mx-auto mb-2"></i>
+                            <p class="text-xs text-slate-500">아래 버튼을 눌러 실사 렌더링을 생성하세요.</p>
+                        </div>
+                        <div id="ai-loading-overlay" class="absolute inset-0 bg-slate-950/80 backdrop-blur-sm hidden flex-col items-center justify-center gap-3">
+                            <div class="w-9 h-9 border-4 border-fuchsia-500/30 border-t-fuchsia-500 rounded-full animate-spin"></div>
+                            <p class="text-xs text-fuchsia-200 font-medium animate-pulse">AI가 빛·질감·조경을 실사로 렌더링 중입니다...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 스타일 및 프롬프트 설정 -->
+            <div class="bg-slate-800/60 border border-slate-700/80 rounded-xl p-3 flex flex-col gap-2.5">
+                <!-- 모드 전환: 외관(건축) vs 인테리어 -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-700/60">
+                    <div class="flex items-center gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-700">
+                        <button id="btn-ai-mode-arch" class="px-3 py-1 rounded-md text-xs font-semibold bg-fuchsia-600 text-white transition-all flex items-center gap-1.5">
+                            <i data-lucide="building-2" class="w-3.5 h-3.5"></i> 건축 외관
+                        </button>
+                        <button id="btn-ai-mode-interior" class="px-3 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white transition-all flex items-center gap-1.5">
+                            <i data-lucide="sofa" class="w-3.5 h-3.5"></i> 인테리어
+                        </button>
+                    </div>
+                    <span id="ai-mode-hint" class="text-[11px] text-slate-400">현재 3D 구도와 조경·시간대를 살려 외관 실사 사진을 생성합니다.</span>
+                </div>
+
+                <!-- 인테리어 컨셉 전용 입력 영역 (인테리어 모드 선택 시 표시) -->
+                <div id="ai-interior-box" class="hidden flex-col gap-1.5 bg-violet-950/30 border border-violet-500/30 rounded-lg p-2.5">
+                    <div class="flex items-center justify-between">
+                        <label for="ai-interior-concept" class="text-xs font-semibold text-violet-300 flex items-center gap-1.5">
+                            <i data-lucide="lamp" class="w-3.5 h-3.5"></i> 인테리어 컨셉 입력
+                        </label>
+                        <div class="flex flex-wrap gap-1">
+                            <button type="button" class="interior-chip px-2 py-0.5 text-[10px] rounded bg-slate-800 hover:bg-violet-600 text-slate-300 hover:text-white border border-slate-700 transition-colors" data-concept="따뜻한 우드톤과 화이트 린넨이 어우러진 재팬디(Japandi) 스타일, 은은한 간접조명">재팬디</button>
+                            <button type="button" class="interior-chip px-2 py-0.5 text-[10px] rounded bg-slate-800 hover:bg-violet-600 text-slate-300 hover:text-white border border-slate-700 transition-colors" data-concept="미드센추리 모던 스타일, 월넛 가구와 포인트 컬러 체어, 큰 통창으로 들어오는 자연광">미드센추리</button>
+                            <button type="button" class="interior-chip px-2 py-0.5 text-[10px] rounded bg-slate-800 hover:bg-violet-600 text-slate-300 hover:text-white border border-slate-700 transition-colors" data-concept="호텔식 럭셔리 모던 인테리어, 대리석 바닥과 간접 LED 라인 조명, 차분한 그레이 톤">호텔 럭셔리</button>
+                            <button type="button" class="interior-chip px-2 py-0.5 text-[10px] rounded bg-slate-800 hover:bg-violet-600 text-slate-300 hover:text-white border border-slate-700 transition-colors" data-concept="화이트 미니멀리즘, 라운드형 부클레 소파, 밝은 오크 마루와 감성 식물 배치">화이트 미니멀</button>
+                        </div>
+                    </div>
+                    <input type="text" id="ai-interior-concept" class="w-full bg-slate-950 border border-violet-500/40 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-violet-400" placeholder="예: 따뜻한 우드톤과 간접조명이 어우러진 재팬디 거실 인테리어">
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="text-slate-400 font-medium">건축 스타일:</span>
+                    <select id="ai-style-select" class="bg-slate-900 border border-slate-700 text-slate-100 rounded-lg px-2.5 py-1 text-xs focus:outline-none">
+                        <option value="modern">모던 미니멀리즘 (유리창 + 간접조명)</option>
+                        <option value="nordic">북유럽 우드 & 따뜻한 자연광</option>
+                        <option value="brutalist">하이엔드 노출 콘크리트 럭셔리</option>
+                        <option value="resort">자연친화 리조트 & 풍성한 조경</option>
+                    </select>
+                    <button id="btn-ai-refresh-prompt" class="px-2 py-1 text-[11px] bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg transition-colors">프롬프트 자동 갱신</button>
+                </div>
+                <textarea id="ai-prompt-input" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-fuchsia-500 resize-none" placeholder="원하는 재질, 조명, 날씨, 디테일을 입력하세요..."></textarea>
+                <div class="flex items-center justify-end gap-2">
+                    <button id="btn-ai-download" class="hidden px-3.5 py-2 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition-colors items-center gap-1.5">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i> 결과 이미지 저장
+                    </button>
+                    <button id="btn-ai-generate" class="px-4 py-2 rounded-lg text-xs font-semibold bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white transition-all flex items-center gap-1.5 shadow-lg">
+                        <i data-lucide="wand-2" class="w-3.5 h-3.5"></i> 실사 렌더링 생성
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 전역 상태 & DOM 요소 참조
+        // ==========================================
+        const state = {
+            tool: 'draw', // 'draw' | 'erase' | 'broadleaf' | 'pine' | 'bush' | 'garden' | 'door' | 'window' | 'sofa' | 'bed' | 'table' | 'desk'
+            walls: [],
+            openings: [],   // { id, type: 'door'|'window', x, y, angle, width }
+            furnitures: [], // { id, type: 'sofa'|'bed'|'table'|'desk', x, y, rot }
+            landscapes: [],
+            furnitureRot: 0,
+            wallHeight: 2.6,
+            wallThickness: 0.2,
+            wallMaterial: 'plaster',
+            floorMaterial: 'grass',
+            timeOfDay: 13.0,
+            isTimePlaying: false,
+            isDrawing: false,
+            startPt: null,
+            currentPt: null,
+            hoveredWallId: null,
+            hoveredOpeningId: null,
+            hoveredFurnitureId: null,
+            hoveredLandscapeId: null,
+            gridSnap: 0.5,
+            scale2D: 36 // 1m = 36px
+        };
+
+        const container2d = document.getElementById('container-2d');
+        const canvas2d = document.getElementById('canvas-2d');
+        const ctx2d = canvas2d.getContext('2d');
+        const container3d = document.getElementById('container-3d');
+
+        // ==========================================
+        // 2. 토스트 알림 유틸리티
+        // ==========================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-600/95 border-emerald-400/50 text-white',
+                error: 'bg-rose-600/95 border-rose-400/50 text-white',
+                info: 'bg-slate-800/95 border-slate-600 text-slate-100'
+            };
+            toast.className = `px-3.5 py-2 rounded-lg border shadow-xl text-xs font-medium backdrop-blur transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        // ==========================================
+        // 3. 2D 좌표 변환 & 렌더링 엔진
+        // ==========================================
+        function resize2D() {
+            const rect = container2d.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas2d.width = Math.max(1, Math.floor(rect.width * dpr));
+            canvas2d.height = Math.max(1, Math.floor(rect.height * dpr));
+            canvas2d.style.width = `${rect.width}px`;
+            canvas2d.style.height = `${rect.height}px`;
+            ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+            render2D();
+        }
+
+        function resize3D() {
+            if (!renderer || !camera) return;
+            const rect = container3d.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+            camera.aspect = rect.width / rect.height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(rect.width, rect.height);
+        }
+
+        function worldToScreen(wx, wy) {
+            const rect = container2d.getBoundingClientRect();
+            return {
+                x: rect.width / 2 + wx * state.scale2D,
+                y: rect.height / 2 + wy * state.scale2D
+            };
+        }
+
+        function screenToWorld(sx, sy) {
+            const rect = container2d.getBoundingClientRect();
+            return {
+                x: (sx - rect.width / 2) / state.scale2D,
+                y: (sy - rect.height / 2) / state.scale2D
+            };
+        }
+
+        function snapToGrid(wx, wy) {
+            const s = state.gridSnap;
+            return {
+                x: Math.round(wx / s) * s,
+                y: Math.round(wy / s) * s
+            };
+        }
+
+        function getPointerPos(e) {
+            const rect = canvas2d.getBoundingClientRect();
+            const touch = e.touches && e.touches[0] ? e.touches[0] : (e.changedTouches && e.changedTouches[0] ? e.changedTouches[0] : null);
+            const clientX = touch ? touch.clientX : e.clientX;
+            const clientY = touch ? touch.clientY : e.clientY;
+            return { x: clientX - rect.left, y: clientY - rect.top };
+        }
+
+        function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+            const dx = x2 - x1, dy = y2 - y1;
+            const lenSq = dx * dx + dy * dy;
+            if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+            let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+            t = Math.max(0, Math.min(1, t));
+            return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+        }
+
+        function findWallAt(wx, wy) {
+            const tol = Math.max(0.32, state.wallThickness);
+            for (let i = state.walls.length - 1; i >= 0; i--) {
+                const w = state.walls[i];
+                if (pointToSegmentDist(wx, wy, w.x1, w.y1, w.x2, w.y2) <= tol) {
+                    return w.id;
+                }
+            }
+            return null;
+        }
+
+        function findLandscapeAt(wx, wy) {
+            for (let i = state.landscapes.length - 1; i >= 0; i--) {
+                const l = state.landscapes[i];
+                const radius = l.type === 'garden' ? 0.95 : (l.type === 'bush' ? 0.55 : 0.75);
+                if (Math.hypot(wx - l.x, wy - l.y) <= radius) {
+                    return l.id;
+                }
+            }
+            return null;
+        }
+
+        function findOpeningAt(wx, wy) {
+            for (let i = state.openings.length - 1; i >= 0; i--) {
+                const o = state.openings[i];
+                if (Math.hypot(wx - o.x, wy - o.y) <= Math.max(0.5, o.width * 0.6)) {
+                    return o.id;
+                }
+            }
+            return null;
+        }
+
+        function findFurnitureAt(wx, wy) {
+            for (let i = state.furnitures.length - 1; i >= 0; i--) {
+                const f = state.furnitures[i];
+                if (Math.hypot(wx - f.x, wy - f.y) <= 0.85) {
+                    return f.id;
+                }
+            }
+            return null;
+        }
+
+        // 가장 가까운 벽 위의 투영점 및 각도 찾기
+        function findNearestWallPoint(wx, wy, maxDist = 0.7) {
+            let best = null;
+            for (let i = 0; i < state.walls.length; i++) {
+                const w = state.walls[i];
+                const dx = w.x2 - w.x1, dy = w.y2 - w.y1;
+                const lenSq = dx * dx + dy * dy;
+                if (lenSq < 0.01) continue;
+                let t = ((wx - w.x1) * dx + (wy - w.y1) * dy) / lenSq;
+                t = Math.max(0.08, Math.min(0.92, t));
+                const px = w.x1 + t * dx;
+                const py = w.y1 + t * dy;
+                const dist = Math.hypot(wx - px, wy - py);
+                if (dist <= maxDist && (!best || dist < best.dist)) {
+                    best = { x: px, y: py, angle: Math.atan2(dy, dx), dist };
+                }
+            }
+            return best;
+        }
+
+        function render2D() {
+            const rect = container2d.getBoundingClientRect();
+            const w = rect.width;
+            const h = rect.height;
+            ctx2d.clearRect(0, 0, w, h);
+
+            // 배경
+            ctx2d.fillStyle = '#f8fafc';
+            ctx2d.fillRect(0, 0, w, h);
+
+            // 그리드 (0.5m 보조, 1m 주선)
+            const halfW = Math.ceil(w / (2 * state.scale2D)) + 1;
+            const halfH = Math.ceil(h / (2 * state.scale2D)) + 1;
+            for (let x = -halfW; x <= halfW; x += 0.5) {
+                const p = worldToScreen(x, 0);
+                ctx2d.beginPath();
+                ctx2d.moveTo(p.x, 0);
+                ctx2d.lineTo(p.x, h);
+                ctx2d.strokeStyle = Number.isInteger(x) ? '#cbd5e1' : '#e2e8f0';
+                ctx2d.lineWidth = Number.isInteger(x) ? 1 : 0.6;
+                ctx2d.stroke();
+            }
+            for (let y = -halfH; y <= halfH; y += 0.5) {
+                const p = worldToScreen(0, y);
+                ctx2d.beginPath();
+                ctx2d.moveTo(0, p.y);
+                ctx2d.lineTo(w, p.y);
+                ctx2d.strokeStyle = Number.isInteger(y) ? '#cbd5e1' : '#e2e8f0';
+                ctx2d.lineWidth = Number.isInteger(y) ? 1 : 0.6;
+                ctx2d.stroke();
+            }
+
+            // 원점 축 표시
+            const origin = worldToScreen(0, 0);
+            ctx2d.strokeStyle = 'rgba(59,130,246,0.35)';
+            ctx2d.lineWidth = 1.2;
+            ctx2d.beginPath(); ctx2d.moveTo(0, origin.y); ctx2d.lineTo(w, origin.y); ctx2d.stroke();
+            ctx2d.beginPath(); ctx2d.moveTo(origin.x, 0); ctx2d.lineTo(origin.x, h); ctx2d.stroke();
+
+            // 조경 요소 렌더링
+            state.landscapes.forEach(l => {
+                const p = worldToScreen(l.x, l.y);
+                const isHover = l.id === state.hoveredLandscapeId && state.tool === 'erase';
+                ctx2d.save();
+                ctx2d.translate(p.x, p.y);
+                if (l.type === 'garden') {
+                    const size = 1.6 * state.scale2D;
+                    ctx2d.fillStyle = isHover ? '#fecaca' : '#bbf7d0';
+                    ctx2d.strokeStyle = isHover ? '#ef4444' : '#16a34a';
+                    ctx2d.lineWidth = 2;
+                    ctx2d.fillRect(-size / 2, -size / 2, size, size);
+                    ctx2d.strokeRect(-size / 2, -size / 2, size, size);
+                    ctx2d.fillStyle = isHover ? '#dc2626' : '#f43f5e';
+                    for (let i = -1; i <= 1; i += 2) {
+                        for (let j = -1; j <= 1; j += 2) {
+                            ctx2d.beginPath();
+                            ctx2d.arc(i * size * 0.22, j * size * 0.22, 3, 0, Math.PI * 2);
+                            ctx2d.fill();
+                        }
+                    }
+                } else {
+                    const r = (l.type === 'bush' ? 0.42 : (l.type === 'pine' ? 0.65 : 0.72)) * state.scale2D * (l.scale || 1);
+                    ctx2d.beginPath();
+                    ctx2d.arc(0, 0, r, 0, Math.PI * 2);
+                    ctx2d.fillStyle = isHover ? 'rgba(239,68,68,0.35)' : (l.type === 'pine' ? 'rgba(21,128,61,0.38)' : 'rgba(16,185,129,0.35)');
+                    ctx2d.fill();
+                    ctx2d.strokeStyle = isHover ? '#ef4444' : (l.type === 'pine' ? '#14532d' : '#059669');
+                    ctx2d.lineWidth = 1.8;
+                    ctx2d.stroke();
+                    ctx2d.beginPath();
+                    ctx2d.arc(0, 0, 3, 0, Math.PI * 2);
+                    ctx2d.fillStyle = isHover ? '#ef4444' : '#065f46';
+                    ctx2d.fill();
+                }
+                ctx2d.restore();
+            });
+
+            // 벽 렌더링
+            const wallPx = Math.max(4, state.wallThickness * state.scale2D);
+            state.walls.forEach(wall => {
+                const p1 = worldToScreen(wall.x1, wall.y1);
+                const p2 = worldToScreen(wall.x2, wall.y2);
+                const isHover = wall.id === state.hoveredWallId && state.tool === 'erase';
+
+                ctx2d.lineCap = 'square';
+                ctx2d.beginPath();
+                ctx2d.moveTo(p1.x, p1.y);
+                ctx2d.lineTo(p2.x, p2.y);
+                ctx2d.strokeStyle = isHover ? '#ef4444' : '#1e293b';
+                ctx2d.lineWidth = wallPx;
+                ctx2d.stroke();
+
+                // 치수 라벨
+                const len = Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1);
+                if (len >= 0.8) {
+                    const mx = (p1.x + p2.x) / 2;
+                    const my = (p1.y + p2.y) / 2;
+                    ctx2d.font = '600 10px Inter, sans-serif';
+                    ctx2d.fillStyle = isHover ? '#dc2626' : '#334155';
+                    ctx2d.textAlign = 'center';
+                    ctx2d.textBaseline = 'bottom';
+                    ctx2d.fillText(`${len.toFixed(1)}m`, mx, my - wallPx / 2 - 2);
+                }
+            });
+
+            // 문 / 창문 렌더링
+            state.openings.forEach(o => {
+                const p = worldToScreen(o.x, o.y);
+                const isHover = o.id === state.hoveredOpeningId && state.tool === 'erase';
+                const lenPx = o.width * state.scale2D;
+                ctx2d.save();
+                ctx2d.translate(p.x, p.y);
+                ctx2d.rotate(o.angle);
+                if (o.type === 'door') {
+                    ctx2d.fillStyle = isHover ? '#fecaca' : '#fef3c7';
+                    ctx2d.strokeStyle = isHover ? '#ef4444' : '#d97706';
+                    ctx2d.lineWidth = 2;
+                    ctx2d.fillRect(-lenPx / 2, -wallPx / 2 - 2, lenPx, wallPx + 4);
+                    ctx2d.strokeRect(-lenPx / 2, -wallPx / 2 - 2, lenPx, wallPx + 4);
+                    // 문 열림 궤적 호
+                    ctx2d.beginPath();
+                    ctx2d.arc(-lenPx / 2, 0, lenPx, 0, Math.PI / 2);
+                    ctx2d.strokeStyle = isHover ? '#ef4444' : 'rgba(217,119,6,0.6)';
+                    ctx2d.lineWidth = 1.2;
+                    ctx2d.stroke();
+                } else {
+                    ctx2d.fillStyle = isHover ? '#fecaca' : '#bae6fd';
+                    ctx2d.strokeStyle = isHover ? '#ef4444' : '#0284c7';
+                    ctx2d.lineWidth = 2;
+                    ctx2d.fillRect(-lenPx / 2, -wallPx / 2 - 1, lenPx, wallPx + 2);
+                    ctx2d.strokeRect(-lenPx / 2, -wallPx / 2 - 1, lenPx, wallPx + 2);
+                }
+                ctx2d.restore();
+            });
+
+            // 가구 렌더링
+            const furnSizes = {
+                sofa: { w: 2.0, d: 0.85, color: '#ddd6fe', stroke: '#7c3aed', label: '소파' },
+                bed: { w: 1.6, d: 2.0, color: '#ede9fe', stroke: '#6d28d9', label: '침대' },
+                table: { w: 1.5, d: 0.9, color: '#fde68a', stroke: '#b45309', label: '식탁' },
+                desk: { w: 1.4, d: 0.65, color: '#e2e8f0', stroke: '#334155', label: '책상' }
+            };
+            state.furnitures.forEach(f => {
+                const p = worldToScreen(f.x, f.y);
+                const info = furnSizes[f.type] || furnSizes.desk;
+                const isHover = f.id === state.hoveredFurnitureId && state.tool === 'erase';
+                const wp = info.w * state.scale2D;
+                const dp = info.d * state.scale2D;
+                ctx2d.save();
+                ctx2d.translate(p.x, p.y);
+                ctx2d.rotate(f.rot || 0);
+                ctx2d.fillStyle = isHover ? '#fecaca' : info.color;
+                ctx2d.strokeStyle = isHover ? '#ef4444' : info.stroke;
+                ctx2d.lineWidth = 2;
+                ctx2d.fillRect(-wp / 2, -dp / 2, wp, dp);
+                ctx2d.strokeRect(-wp / 2, -dp / 2, wp, dp);
+                ctx2d.fillStyle = isHover ? '#dc2626' : '#1e293b';
+                ctx2d.font = '600 9px Noto Sans KR, sans-serif';
+                ctx2d.textAlign = 'center';
+                ctx2d.textBaseline = 'middle';
+                ctx2d.fillText(info.label, 0, 0);
+                ctx2d.restore();
+            });
+
+            // 현재 드래그 중인 벽 미리보기
+            if (state.tool === 'draw' && state.isDrawing && state.startPt && state.currentPt) {
+                const p1 = worldToScreen(state.startPt.x, state.startPt.y);
+                const p2 = worldToScreen(state.currentPt.x, state.currentPt.y);
+                ctx2d.save();
+                ctx2d.setLineDash([6, 4]);
+                ctx2d.beginPath();
+                ctx2d.moveTo(p1.x, p1.y);
+                ctx2d.lineTo(p2.x, p2.y);
+                ctx2d.strokeStyle = '#2563eb';
+                ctx2d.lineWidth = wallPx;
+                ctx2d.stroke();
+                ctx2d.restore();
+
+                const len = Math.hypot(state.currentPt.x - state.startPt.x, state.currentPt.y - state.startPt.y);
+                ctx2d.font = '700 11px Inter, sans-serif';
+                ctx2d.fillStyle = '#2563eb';
+                ctx2d.textAlign = 'center';
+                ctx2d.fillText(`${len.toFixed(2)}m`, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 12);
+            }
+
+            // 커서 스냅 포인트 표시
+            if (state.currentPt && state.tool !== 'erase') {
+                const cp = worldToScreen(state.currentPt.x, state.currentPt.y);
+                ctx2d.beginPath();
+                ctx2d.arc(cp.x, cp.y, 4, 0, Math.PI * 2);
+                ctx2d.fillStyle = state.tool === 'draw' ? '#2563eb' : '#059669';
+                ctx2d.fill();
+            }
+
+            const wc = document.getElementById('wall-count');
+            const oc = document.getElementById('opening-count');
+            const fc = document.getElementById('furniture-count');
+            const lc = document.getElementById('landscape-count');
+            if (wc) wc.textContent = state.walls.length;
+            if (oc) oc.textContent = state.openings.length;
+            if (fc) fc.textContent = state.furnitures.length;
+            if (lc) lc.textContent = state.landscapes.length;
+        }
+
+        function on2DPointerDown(e) {
+            const pos = getPointerPos(e);
+            const rawWorld = screenToWorld(pos.x, pos.y);
+            const snapped = snapToGrid(rawWorld.x, rawWorld.y);
+            state.currentPt = snapped;
+
+            if (state.tool === 'draw') {
+                state.isDrawing = true;
+                state.startPt = snapped;
+            } else if (state.tool === 'door' || state.tool === 'window') {
+                const hit = findNearestWallPoint(rawWorld.x, rawWorld.y, 0.8);
+                if (!hit) {
+                    showToast('벽 위를 클릭하여 문/창문을 배치해주세요.', 'info');
+                    return;
+                }
+                state.openings.push({
+                    id: Date.now() + Math.random(),
+                    type: state.tool,
+                    x: hit.x,
+                    y: hit.y,
+                    angle: hit.angle,
+                    width: state.tool === 'door' ? 0.95 : 1.3
+                });
+                rebuild3DOpenings();
+                render2D();
+                showToast(`${state.tool === 'door' ? '문' : '창문'}이 배치되었습니다.`, 'success');
+            } else if (['sofa', 'bed', 'table', 'desk'].includes(state.tool)) {
+                state.furnitures.push({
+                    id: Date.now() + Math.random(),
+                    type: state.tool,
+                    x: snapped.x,
+                    y: snapped.y,
+                    rot: state.furnitureRot
+                });
+                rebuild3DFurnitures();
+                render2D();
+            } else if (state.tool === 'erase') {
+                const opId = findOpeningAt(rawWorld.x, rawWorld.y);
+                if (opId !== null) {
+                    state.openings = state.openings.filter(o => o.id !== opId);
+                    state.hoveredOpeningId = null;
+                    rebuild3DOpenings();
+                    render2D();
+                    return;
+                }
+                const furnId = findFurnitureAt(rawWorld.x, rawWorld.y);
+                if (furnId !== null) {
+                    state.furnitures = state.furnitures.filter(f => f.id !== furnId);
+                    state.hoveredFurnitureId = null;
+                    rebuild3DFurnitures();
+                    render2D();
+                    return;
+                }
+                const wallId = findWallAt(rawWorld.x, rawWorld.y);
+                if (wallId !== null) {
+                    state.walls = state.walls.filter(w => w.id !== wallId);
+                    state.hoveredWallId = null;
+                    rebuild3DWalls();
+                    render2D();
+                    return;
+                }
+                const landId = findLandscapeAt(rawWorld.x, rawWorld.y);
+                if (landId !== null) {
+                    state.landscapes = state.landscapes.filter(l => l.id !== landId);
+                    state.hoveredLandscapeId = null;
+                    rebuild3DLandscapes();
+                    render2D();
+                }
+            } else if (['broadleaf', 'pine', 'bush', 'garden'].includes(state.tool)) {
+                state.landscapes.push({
+                    id: Date.now() + Math.random(),
+                    type: state.tool,
+                    x: snapped.x,
+                    y: snapped.y,
+                    scale: 0.9 + Math.random() * 0.25,
+                    rot: Math.random() * Math.PI * 2
+                });
+                rebuild3DLandscapes();
+                render2D();
+            }
+        }
+
+        // ==========================================
+        // 4. 절차적 멀티채널 PBR 텍스처 생성기 (Albedo + Bump + Roughness)
+        // ==========================================
+        const textureCache = {};
+
+        function createPBRTextureSet(type, repeatX = 2, repeatY = 2) {
+            const size = 512;
+            const cMap = document.createElement('canvas'); cMap.width = size; cMap.height = size;
+            const cBump = document.createElement('canvas'); cBump.width = size; cBump.height = size;
+            const cRough = document.createElement('canvas'); cRough.width = size; cRough.height = size;
+
+            const m = cMap.getContext('2d');
+            const b = cBump.getContext('2d');
+            const r = cRough.getContext('2d');
+
+            // 기본 요철/거칠기 초기화
+            b.fillStyle = '#808080'; b.fillRect(0, 0, size, size);
+            r.fillStyle = '#cccccc'; r.fillRect(0, 0, size, size);
+
+            if (type === 'plaster') {
+                m.fillStyle = '#f1f5f9'; m.fillRect(0, 0, size, size);
+                r.fillStyle = '#d8d8d8'; r.fillRect(0, 0, size, size);
+                for (let i = 0; i < 8000; i++) {
+                    const x = Math.random() * size, y = Math.random() * size;
+                    const s = 1.5 + Math.random() * 3.5;
+                    const v = 228 + Math.floor(Math.random() * 24);
+                    m.fillStyle = `rgb(${v},${v},${v + 2})`;
+                    m.fillRect(x, y, s, s);
+                    const bv = 100 + Math.floor(Math.random() * 60);
+                    b.fillStyle = `rgb(${bv},${bv},${bv})`;
+                    b.fillRect(x, y, s, s);
+                }
+            } else if (type === 'concrete') {
+                m.fillStyle = '#94a3b8'; m.fillRect(0, 0, size, size);
+                r.fillStyle = '#e0e0e0'; r.fillRect(0, 0, size, size);
+                for (let i = 0; i < 12000; i++) {
+                    const x = Math.random() * size, y = Math.random() * size;
+                    const s = 2 + Math.random() * 5;
+                    const v = 115 + Math.floor(Math.random() * 55);
+                    m.fillStyle = `rgba(${v},${v+3},${v+7},0.45)`;
+                    m.fillRect(x, y, s, s);
+                    const bv = 90 + Math.floor(Math.random() * 80);
+                    b.fillStyle = `rgba(${bv},${bv},${bv},0.5)`;
+                    b.fillRect(x, y, s, s);
+                }
+                // 거푸집 이음선 & 타이홀
+                m.strokeStyle = 'rgba(51,65,85,0.5)'; m.lineWidth = 3;
+                b.strokeStyle = '#303030'; b.lineWidth = 4;
+                [[2,2,252,252],[256,2,254,252],[2,256,252,254],[256,256,254,254]].forEach(([x,y,w,h]) => {
+                    m.strokeRect(x,y,w,h);
+                    b.strokeRect(x,y,w,h);
+                });
+                m.fillStyle = 'rgba(30,41,59,0.65)';
+                b.fillStyle = '#101010';
+                [[40,40],[216,40],[40,216],[216,216],[296,40],[472,40],[296,216],[472,216]].forEach(([x,y])=>{
+                    m.beginPath(); m.arc(x,y,5,0,Math.PI*2); m.fill();
+                    b.beginPath(); b.arc(x,y,6,0,Math.PI*2); b.fill();
+                });
+            } else if (type === 'brick') {
+                m.fillStyle = '#cbd5e1'; m.fillRect(0, 0, size, size);
+                b.fillStyle = '#252525'; b.fillRect(0, 0, size, size); // 줄눈은 깊게
+                r.fillStyle = '#f0f0f0'; r.fillRect(0, 0, size, size);
+                const rows = 8, cols = 4, bh = size / rows, bw = size / cols;
+                for (let row = 0; row < rows; row++) {
+                    const offset = (row % 2) * (bw / 2);
+                    for (let col = -1; col <= cols; col++) {
+                        const red = 148 + Math.floor(Math.random() * 48);
+                        const grn = 62 + Math.floor(Math.random() * 28);
+                        const blu = 46 + Math.floor(Math.random() * 22);
+                        m.fillStyle = `rgb(${red},${grn},${blu})`;
+                        m.fillRect(col * bw + offset + 4, row * bh + 4, bw - 8, bh - 8);
+                        const bv = 170 + Math.floor(Math.random() * 50);
+                        b.fillStyle = `rgb(${bv},${bv},${bv})`;
+                        b.fillRect(col * bw + offset + 4, row * bh + 4, bw - 8, bh - 8);
+                        r.fillStyle = `rgb(200,200,200)`;
+                        r.fillRect(col * bw + offset + 4, row * bh + 4, bw - 8, bh - 8);
+                    }
+                }
+            } else if (type === 'wood') {
+                m.fillStyle = '#b48356'; m.fillRect(0, 0, size, size);
+                b.fillStyle = '#b0b0b0'; b.fillRect(0, 0, size, size);
+                r.fillStyle = '#999999'; r.fillRect(0, 0, size, size); // 은은한 목재 광택
+                const planks = 8, ph = size / planks;
+                for (let p = 0; p < planks; p++) {
+                    const shade = -18 + Math.floor(Math.random() * 36);
+                    m.fillStyle = `rgb(${168+shade},${120+shade},${76+shade})`;
+                    m.fillRect(0, p * ph, size, ph - 2);
+                    for (let g = 0; g < 60; g++) {
+                        const gy = p * ph + Math.random() * ph;
+                        m.fillStyle = `rgba(82,48,24,${Math.random()*0.18})`;
+                        m.fillRect(0, gy, size, 1.5);
+                        b.fillStyle = `rgba(70,70,70,${Math.random()*0.3})`;
+                        b.fillRect(0, gy, size, 1.5);
+                    }
+                    // 판재 틈새
+                    m.fillStyle = 'rgba(45,25,12,0.65)';
+                    m.fillRect(0, (p + 1) * ph - 2.5, size, 2.5);
+                    b.fillStyle = '#181818';
+                    b.fillRect(0, (p + 1) * ph - 2.5, size, 2.5);
+                }
+            } else if (type === 'grass') {
+                m.fillStyle = '#477647'; m.fillRect(0, 0, size, size);
+                b.fillStyle = '#707070'; b.fillRect(0, 0, size, size);
+                r.fillStyle = '#f5f5f5'; r.fillRect(0, 0, size, size);
+                for (let i = 0; i < 16000; i++) {
+                    const x = Math.random() * size, y = Math.random() * size;
+                    const g = 90 + Math.floor(Math.random() * 75);
+                    const rd = 50 + Math.floor(Math.random() * 45);
+                    m.fillStyle = `rgba(${rd},${g},44,0.55)`;
+                    m.fillRect(x, y, 2, 5 + Math.random() * 5);
+                    const bv = 100 + Math.floor(Math.random() * 120);
+                    b.fillStyle = `rgb(${bv},${bv},${bv})`;
+                    b.fillRect(x, y, 2, 4);
+                }
+            } else if (type === 'tile') {
+                m.fillStyle = '#94a3b8'; m.fillRect(0, 0, size, size);
+                b.fillStyle = '#202020'; b.fillRect(0, 0, size, size);
+                r.fillStyle = '#383838'; r.fillRect(0, 0, size, size); // 낮은 거칠기(고광택 반사)
+                const cells = 4, s = size / cells;
+                for (let row = 0; row < cells; row++) {
+                    for (let col = 0; col < cells; col++) {
+                        const v = 228 + Math.floor(Math.random() * 20);
+                        m.fillStyle = `rgb(${v},${v+2},${v+5})`;
+                        m.fillRect(col * s + 3, row * s + 3, s - 6, s - 6);
+                        b.fillStyle = '#dcdcdc';
+                        b.fillRect(col * s + 3, row * s + 3, s - 6, s - 6);
+                        // 대리석 베인 무늬
+                        m.strokeStyle = 'rgba(148,163,184,0.28)'; m.lineWidth = 2;
+                        m.beginPath();
+                        m.moveTo(col*s + Math.random()*s, row*s + 10);
+                        m.bezierCurveTo(col*s+s*0.3, row*s+s*0.5, col*s+s*0.7, row*s+s*0.4, col*s+s-10, row*s+s-10);
+                        m.stroke();
+                    }
+                }
+            } else if (type === 'bark') {
+                m.fillStyle = '#5c4033'; m.fillRect(0, 0, size, size);
+                for (let i = 0; i < 600; i++) {
+                    const x = Math.random() * size, y = Math.random() * size;
+                    const h = 25 + Math.random() * 55;
+                    const sh = -20 + Math.floor(Math.random() * 40);
+                    m.fillStyle = `rgb(${85+sh},${60+sh},${45+sh})`;
+                    m.fillRect(x, y, 4 + Math.random() * 6, h);
+                    const bv = 60 + Math.floor(Math.random() * 140);
+                    b.fillStyle = `rgb(${bv},${bv},${bv})`;
+                    b.fillRect(x, y, 4, h);
+                }
+            }
+
+            const makeTex = (canvas) => {
+                const t = new THREE.CanvasTexture(canvas);
+                t.wrapS = THREE.RepeatWrapping;
+                t.wrapT = THREE.RepeatWrapping;
+                t.repeat.set(repeatX, repeatY);
+                t.needsUpdate = true;
+                return t;
+            };
+
+            return { map: makeTex(cMap), bumpMap: makeTex(cBump), roughnessMap: makeTex(cRough) };
+        }
+
+        function getWallMaterial() {
+            const key = `wall_pbr_${state.wallMaterial}`;
+            if (!textureCache[key]) {
+                textureCache[key] = createPBRTextureSet(state.wallMaterial, 2, 1);
+            }
+            const set = textureCache[key];
+            const bumpScaleMap = { plaster: 0.015, concrete: 0.04, brick: 0.075, wood: 0.045 };
+            return new THREE.MeshStandardMaterial({
+                map: set.map,
+                bumpMap: set.bumpMap,
+                bumpScale: bumpScaleMap[state.wallMaterial] || 0.03,
+                roughnessMap: set.roughnessMap,
+                roughness: 1.0,
+                metalness: 0.05
+            });
+        }
+
+        function getFloorMaterial() {
+            const key = `floor_pbr_${state.floorMaterial}`;
+            if (!textureCache[key]) {
+                const rep = state.floorMaterial === 'grass' ? 12 : 10;
+                textureCache[key] = createPBRTextureSet(state.floorMaterial, rep, rep);
+            }
+            const set = textureCache[key];
+            return new THREE.MeshStandardMaterial({
+                map: set.map,
+                bumpMap: set.bumpMap,
+                bumpScale: state.floorMaterial === 'tile' ? 0.02 : 0.04,
+                roughnessMap: set.roughnessMap,
+                roughness: 1.0,
+                metalness: state.floorMaterial === 'tile' ? 0.18 : 0.04
+            });
+        }
+
+        // ==========================================
+        // 5. 실시간 3D 뷰어, 스카이 돔(GLSL), PMREM IBL (Three.js)
+        // ==========================================
+        let scene, camera, renderer, controls, wallsGroup, openingsGroup, furnitureGroup, landscapeGroup, floorMesh, gridHelper;
+        let sunLight, hemiLight, ambientLight, nightLightsGroup;
+        let skyDome, skyUniforms, pmremGenerator, envRT;
+        let lastEnvHour = -100;
+        const windLeaves = []; // 바람 애니메이션 대상 잎 그룹
+
+        function init3D() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x87ceeb, 0.012);
+
+            const rect = container3d.getBoundingClientRect();
+            camera = new THREE.PerspectiveCamera(45, rect.width / rect.height, 0.1, 260);
+            camera.position.set(11, 10, 15);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+            renderer.setSize(rect.width, rect.height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.05;
+            container3d.appendChild(renderer.domElement);
+
+            // PMREMGenerator (실시간 하늘 환경 반사맵 생성용)
+            pmremGenerator = new THREE.PMREMGenerator(renderer);
+            pmremGenerator.compileEquirectangularShader();
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxPolarAngle = Math.PI / 2 - 0.02;
+
+            // GLSL 커스텀 대기 산란 스카이 돔 (태양 원반 + 구름 레이어)
+            skyUniforms = {
+                uTime: { value: 0 },
+                uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.5).normalize() },
+                uTopColor: { value: new THREE.Color(0x1d4ed8) },
+                uBottomColor: { value: new THREE.Color(0xdbeafe) },
+                uSunColor: { value: new THREE.Color(0xfff5e4) },
+                uCloudOpacity: { value: 0.45 }
+            };
+            const skyGeo = new THREE.SphereGeometry(180, 32, 24);
+            const skyMat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                uniforms: skyUniforms,
+                vertexShader: `
+                    varying vec3 vWorldPos;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform vec3 uSunDir;
+                    uniform vec3 uTopColor;
+                    uniform vec3 uBottomColor;
+                    uniform vec3 uSunColor;
+                    uniform float uCloudOpacity;
+                    varying vec3 vWorldPos;
+
+                    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453123); }
+                    float noise(vec2 p) {
+                        vec2 i = floor(p); vec2 f = fract(p);
+                        f = f*f*(3.0-2.0*f);
+                        float a = hash(i), b = hash(i+vec2(1,0)), c = hash(i+vec2(0,1)), d = hash(i+vec2(1,1));
+                        return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+                    }
+                    float fbm(vec2 p) {
+                        float v = 0.0; float a = 0.5;
+                        for (int i=0; i<4; i++) { v += a * noise(p); p *= 2.02; a *= 0.5; }
+                        return v;
+                    }
+
+                    void main() {
+                        vec3 dir = normalize(vWorldPos);
+                        float h = max(dir.y, 0.0);
+                        vec3 sky = mix(uBottomColor, uTopColor, pow(h, 0.55));
+
+                        // 태양 원반 & 대기 글로우
+                        float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
+                        sky += uSunColor * pow(sunAmt, 8.0) * 0.28;
+                        sky += uSunColor * smoothstep(0.996, 0.9992, sunAmt) * 1.4;
+
+                        // 절차적 구름 레이어
+                        if (dir.y > 0.03) {
+                            vec2 uv = dir.xz / (dir.y + 0.15) * 1.25 + vec2(uTime * 0.012, uTime * 0.005);
+                            float cl = smoothstep(0.45, 0.82, fbm(uv));
+                            vec3 clColor = mix(vec3(0.92,0.95,1.0), uSunColor, 0.35 + pow(sunAmt, 3.0)*0.4);
+                            sky = mix(sky, clColor, cl * uCloudOpacity * smoothstep(0.03, 0.22, dir.y));
+                        }
+                        gl_FragColor = vec4(sky, 1.0);
+                    }
+                `
+            });
+            skyDome = new THREE.Mesh(skyGeo, skyMat);
+            scene.add(skyDome);
+
+            // 조명 설정
+            ambientLight = new THREE.AmbientLight(0xffffff, 0.22);
+            scene.add(ambientLight);
+
+            hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.65);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xfff5e4, 1.4);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 1;
+            sunLight.shadow.camera.far = 75;
+            const d = 18;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0004;
+            sunLight.shadow.normalBias = 0.025;
+            scene.add(sunLight);
+
+            // 야간 실내/경관 포인트 조명 그룹 (따뜻한 2700K 색온도)
+            nightLightsGroup = new THREE.Group();
+            const warmLight1 = new THREE.PointLight(0xffb460, 0, 16, 1.5);
+            warmLight1.position.set(0, 2.2, 0);
+            const warmLight2 = new THREE.PointLight(0xffcf88, 0, 12, 1.5);
+            warmLight2.position.set(-2.5, 2.0, 2.5);
+            nightLightsGroup.add(warmLight1, warmLight2);
+            scene.add(nightLightsGroup);
+
+            // 바닥 평면 (그림자 수신 + 멀티채널 PBR)
+            const floorGeo = new THREE.PlaneGeometry(70, 70);
+            floorMesh = new THREE.Mesh(floorGeo, getFloorMaterial());
+            floorMesh.rotation.x = -Math.PI / 2;
+            floorMesh.receiveShadow = true;
+            scene.add(floorMesh);
+
+            // 바닥 그리드
+            gridHelper = new THREE.GridHelper(30, 30, 0x3b82f6, 0x64748b);
+            gridHelper.position.y = 0.012;
+            gridHelper.material.opacity = 0.14;
+            gridHelper.material.transparent = true;
+            scene.add(gridHelper);
+
+            wallsGroup = new THREE.Group();
+            scene.add(wallsGroup);
+
+            openingsGroup = new THREE.Group();
+            scene.add(openingsGroup);
+
+            furnitureGroup = new THREE.Group();
+            scene.add(furnitureGroup);
+
+            landscapeGroup = new THREE.Group();
+            scene.add(landscapeGroup);
+
+            updateSunAndSky(state.timeOfDay);
+            animate3D();
+        }
+
+        // 시간에 따른 태양, 스카이 돔, 안개, 야간조명 및 PMREM 환경 반사맵(IBL) 업데이트
+        function updateSunAndSky(hour) {
+            state.timeOfDay = hour;
+            const hh = Math.floor(hour);
+            const mm = Math.floor((hour - hh) * 60);
+            const timeStr = `${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
+
+            let icon = '☀️', label = '낮';
+            if (hour < 5.5 || hour >= 20) { icon = '🌙'; label = '밤'; }
+            else if (hour < 8.5) { icon = '🌅'; label = '아침'; }
+            else if (hour >= 17 && hour < 20) { icon = '🌇'; label = '노을'; }
+
+            const badge = document.getElementById('time-badge');
+            if (badge) badge.textContent = `${icon} ${timeStr} (${label})`;
+
+            const dayProgress = (hour - 6) / 13;
+            const elevAngle = Math.sin(Math.max(0, Math.min(1, dayProgress)) * Math.PI) * (Math.PI * 0.44);
+            const azimAngle = (dayProgress - 0.5) * Math.PI * 1.15;
+            const dist = 32;
+
+            const isNight = (hour < 5.5 || hour > 19.5);
+            if (!isNight) {
+                sunLight.position.set(
+                    Math.sin(azimAngle) * Math.cos(elevAngle) * dist,
+                    Math.max(1.8, Math.sin(elevAngle) * dist),
+                    Math.cos(azimAngle) * Math.cos(elevAngle) * dist
+                );
+            } else {
+                sunLight.position.set(-14, 18, -12);
+            }
+
+            skyUniforms.uSunDir.value.copy(sunLight.position).normalize();
+
+            const topCol = new THREE.Color(), botCol = new THREE.Color(), sunCol = new THREE.Color();
+            if (hour >= 8.5 && hour < 16.5) {
+                topCol.setHex(0x2563eb); botCol.setHex(0xdbeafe); sunCol.setHex(0xfffaf0);
+                sunLight.intensity = 1.45; hemiLight.intensity = 0.7; ambientLight.intensity = 0.25;
+                skyUniforms.uCloudOpacity.value = 0.5;
+            } else if (hour >= 5.5 && hour < 8.5) {
+                const t = (hour - 5.5) / 3;
+                topCol.lerpColors(new THREE.Color(0x0f172a), new THREE.Color(0x3b82f6), t);
+                botCol.lerpColors(new THREE.Color(0x334155), new THREE.Color(0xfdba74), Math.sin(t * Math.PI * 0.5));
+                if (t > 0.5) botCol.lerp(new THREE.Color(0xdbeafe), (t - 0.5) * 2);
+                sunCol.setHex(0xffc994);
+                sunLight.intensity = 0.55 + t * 0.85; hemiLight.intensity = 0.35 + t * 0.35; ambientLight.intensity = 0.18;
+                skyUniforms.uCloudOpacity.value = 0.42;
+            } else if (hour >= 16.5 && hour < 19.8) {
+                const t = (hour - 16.5) / 3.3;
+                topCol.lerpColors(new THREE.Color(0x2563eb), new THREE.Color(0x1e1b4b), t);
+                botCol.lerpColors(new THREE.Color(0xdbeafe), new THREE.Color(0xf97316), Math.sin(t * Math.PI * 0.7));
+                if (t > 0.6) botCol.lerp(new THREE.Color(0x0f172a), (t - 0.6) * 2.5);
+                sunCol.lerpColors(new THREE.Color(0xffedd5), new THREE.Color(0xfb7185), t);
+                sunLight.intensity = Math.max(0.25, 1.35 * (1 - t * 0.8)); hemiLight.intensity = Math.max(0.2, 0.65 * (1 - t * 0.7)); ambientLight.intensity = 0.14;
+                skyUniforms.uCloudOpacity.value = 0.48;
+            } else {
+                topCol.setHex(0x020617); botCol.setHex(0x0f172a); sunCol.setHex(0x7aa2f7);
+                sunLight.intensity = 0.32; hemiLight.intensity = 0.18; ambientLight.intensity = 0.08;
+                skyUniforms.uCloudOpacity.value = 0.18;
+            }
+
+            skyUniforms.uTopColor.value.copy(topCol);
+            skyUniforms.uBottomColor.value.copy(botCol);
+            skyUniforms.uSunColor.value.copy(sunCol);
+            scene.fog.color.copy(botCol);
+            sunLight.color.copy(sunCol);
+
+            // 야간 실내 포인트 조명 켜기/끄기
+            const nightFactor = (hour < 6.5 || hour > 18.2) ? (hour >= 18.2 && hour <= 19.8 ? (hour - 18.2) / 1.6 : 1.0) : 0.0;
+            nightLightsGroup.children.forEach((light, idx) => {
+                light.intensity = nightFactor * (idx === 0 ? 2.2 : 1.4);
+            });
+
+            // PMREM 환경 반사맵(IBL) 주기적 갱신
+            if (pmremGenerator && Math.abs(hour - lastEnvHour) > 0.35) {
+                lastEnvHour = hour;
+                const envScene = new THREE.Scene();
+                envScene.add(skyDome.clone());
+                if (envRT) envRT.dispose();
+                envRT = pmremGenerator.fromScene(envScene, 0.04);
+                scene.environment = envRT.texture;
+            }
+        }
+
+        function on2DPointerMove(e) {
+            const pos = getPointerPos(e);
+            const rawWorld = screenToWorld(pos.x, pos.y);
+            const snapped = snapToGrid(rawWorld.x, rawWorld.y);
+            state.currentPt = snapped;
+
+            document.getElementById('cursor-coords').textContent = `${snapped.x.toFixed(1)}m, ${snapped.y.toFixed(1)}m`;
+
+            if (state.tool === 'erase') {
+                const prevO = state.hoveredOpeningId;
+                const prevF = state.hoveredFurnitureId;
+                const prevW = state.hoveredWallId;
+                const prevL = state.hoveredLandscapeId;
+                state.hoveredOpeningId = findOpeningAt(rawWorld.x, rawWorld.y);
+                state.hoveredFurnitureId = state.hoveredOpeningId ? null : findFurnitureAt(rawWorld.x, rawWorld.y);
+                state.hoveredWallId = (state.hoveredOpeningId || state.hoveredFurnitureId) ? null : findWallAt(rawWorld.x, rawWorld.y);
+                state.hoveredLandscapeId = (state.hoveredOpeningId || state.hoveredFurnitureId || state.hoveredWallId) ? null : findLandscapeAt(rawWorld.x, rawWorld.y);
+                if (prevO !== state.hoveredOpeningId || prevF !== state.hoveredFurnitureId || prevW !== state.hoveredWallId || prevL !== state.hoveredLandscapeId) render2D();
+                return;
+            }
+
+            render2D();
+        }
+
+        function on2DPointerUp() {
+            if (state.tool === 'draw' && state.isDrawing && state.startPt && state.currentPt) {
+                const len = Math.hypot(state.currentPt.x - state.startPt.x, state.currentPt.y - state.startPt.y);
+                if (len >= 0.25) {
+                    state.walls.push({
+                        id: Date.now() + Math.random(),
+                        x1: state.startPt.x,
+                        y1: state.startPt.y,
+                        x2: state.currentPt.x,
+                        y2: state.currentPt.y
+                    });
+                    rebuild3DWalls();
+                }
+            }
+            state.isDrawing = false;
+            state.startPt = null;
+            render2D();
+        }
+
+        canvas2d.addEventListener('mousedown', on2DPointerDown);
+        canvas2d.addEventListener('mousemove', on2DPointerMove);
+        window.addEventListener('mouseup', on2DPointerUp);
+
+        canvas2d.addEventListener('touchstart', (e) => { e.preventDefault(); on2DPointerDown(e); }, { passive: false });
+        canvas2d.addEventListener('touchmove', (e) => { e.preventDefault(); on2DPointerMove(e); }, { passive: false });
+        window.addEventListener('touchend', on2DPointerUp);
+
+        // 2D 벽 데이터를 3D 입체 벽으로 재생성 (PBR + 베이스보드 걸레받이 + 상단 코핑)
+        function rebuild3DWalls() {
+            while (wallsGroup.children.length > 0) {
+                const obj = wallsGroup.children[0];
+                if (obj.geometry) obj.geometry.dispose();
+                wallsGroup.remove(obj);
+            }
+
+            const wallMat = getWallMaterial();
+            const topMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75, metalness: 0.1 });
+            const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.08 });
+            const trimMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.68, metalness: 0.12 });
+
+            state.walls.forEach(w => {
+                const dx = w.x2 - w.x1;
+                const dz = w.y2 - w.y1;
+                const length = Math.hypot(dx, dz);
+                if (length < 0.05) return;
+
+                const angle = Math.atan2(dz, dx);
+                const cx = (w.x1 + w.x2) / 2;
+                const cz = (w.y1 + w.y2) / 2;
+
+                const grp = new THREE.Group();
+                grp.position.set(cx, 0, cz);
+                grp.rotation.y = -angle;
+
+                // 메인 벽체
+                const fullLen = length + state.wallThickness;
+                const geo = new THREE.BoxGeometry(fullLen, state.wallHeight, state.wallThickness);
+                const materials = [wallMat, wallMat, topMat, baseMat, wallMat, wallMat];
+                const mesh = new THREE.Mesh(geo, materials);
+                mesh.position.y = state.wallHeight / 2;
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                grp.add(mesh);
+
+                // 하단 석재 걸레받이(베이스보드)
+                const baseGeo = new THREE.BoxGeometry(fullLen + 0.02, 0.14, state.wallThickness + 0.03);
+                const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+                baseMesh.position.y = 0.07;
+                baseMesh.castShadow = true;
+                baseMesh.receiveShadow = true;
+                grp.add(baseMesh);
+
+                // 상단 코핑 마감
+                const copingGeo = new THREE.BoxGeometry(fullLen + 0.03, 0.08, state.wallThickness + 0.05);
+                const copingMesh = new THREE.Mesh(copingGeo, trimMat);
+                copingMesh.position.y = state.wallHeight + 0.04;
+                copingMesh.castShadow = true;
+                copingMesh.receiveShadow = true;
+                grp.add(copingMesh);
+
+                wallsGroup.add(grp);
+            });
+        }
+
+        // 실사형 3D 조경 요소 생성 (수피 텍스처 + 다층 군집 + 바람 애니메이션 등록)
+        function rebuild3DLandscapes() {
+            while (landscapeGroup.children.length > 0) {
+                landscapeGroup.remove(landscapeGroup.children[0]);
+            }
+            windLeaves.length = 0;
+
+            if (!textureCache['bark_pbr']) textureCache['bark_pbr'] = createPBRTextureSet('bark', 1, 2);
+            const bSet = textureCache['bark_pbr'];
+            const trunkMat = new THREE.MeshStandardMaterial({
+                map: bSet.map, bumpMap: bSet.bumpMap, bumpScale: 0.05, roughness: 0.95
+            });
+            const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.78 });
+            const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x40916c, roughness: 0.75 });
+            const leafMat3 = new THREE.MeshStandardMaterial({ color: 0x52b788, roughness: 0.72 });
+            const pineMat = new THREE.MeshStandardMaterial({ color: 0x1b4332, roughness: 0.82 });
+            const bushMat = new THREE.MeshStandardMaterial({ color: 0x4ea86a, roughness: 0.84 });
+            const soilMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.98 });
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+
+            state.landscapes.forEach((l, idx) => {
+                const g = new THREE.Group();
+                g.position.set(l.x, 0, l.y);
+                g.rotation.y = l.rot || 0;
+                const sc = l.scale || 1.0;
+
+                if (l.type === 'broadleaf') {
+                    // 주 줄기 + 가지 2개
+                    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * sc, 0.22 * sc, 1.9 * sc, 10), trunkMat);
+                    trunk.position.y = 0.95 * sc;
+                    trunk.castShadow = true; trunk.receiveShadow = true;
+                    g.add(trunk);
+
+                    const crown = new THREE.Group();
+                    crown.position.y = 2.0 * sc;
+                    const offsets = [
+                        [0, 0.4, 0, 0.95, leafMat1], [0.55, 0.65, 0.25, 0.65, leafMat2],
+                        [-0.55, 0.55, -0.25, 0.68, leafMat1], [0.15, 0.95, -0.35, 0.62, leafMat3],
+                        [-0.25, 0.8, 0.45, 0.58, leafMat2]
+                    ];
+                    offsets.forEach(([ox, oy, oz, rad, mat]) => {
+                        const cl = new THREE.Mesh(new THREE.IcosahedronGeometry(rad * sc, 1), mat);
+                        cl.position.set(ox * sc, oy * sc, oz * sc);
+                        cl.scale.set(1.05, 0.88, 1.0);
+                        cl.castShadow = true; cl.receiveShadow = true;
+                        crown.add(cl);
+                    });
+                    g.add(crown);
+                    windLeaves.push({ obj: crown, phase: idx * 1.3, amp: 0.03 });
+                } else if (l.type === 'pine') {
+                    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1 * sc, 0.18 * sc, 1.4 * sc, 9), trunkMat);
+                    trunk.position.y = 0.7 * sc;
+                    trunk.castShadow = true; trunk.receiveShadow = true;
+                    g.add(trunk);
+
+                    const foliage = new THREE.Group();
+                    for (let i = 0; i < 4; i++) {
+                        const r = (1.2 - i * 0.24) * sc;
+                        const h = (1.3 - i * 0.16) * sc;
+                        const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 9), i % 2 === 0 ? pineMat : leafMat1);
+                        cone.position.y = (1.45 + i * 0.68) * sc;
+                        cone.castShadow = true; cone.receiveShadow = true;
+                        foliage.add(cone);
+                    }
+                    g.add(foliage);
+                    windLeaves.push({ obj: foliage, phase: idx * 0.9, amp: 0.018 });
+                } else if (l.type === 'bush') {
+                    const bushGrp = new THREE.Group();
+                    [[0,0.28,0,0.44,bushMat],[0.32,0.22,0.16,0.32,leafMat2],[-0.3,0.2,-0.12,0.29,leafMat1],[0.08,0.42,-0.15,0.24,leafMat3]].forEach(([x,y,z,r,mat])=>{
+                        const b = new THREE.Mesh(new THREE.DodecahedronGeometry(r * sc, 1), mat);
+                        b.position.set(x*sc, y*sc, z*sc);
+                        b.castShadow = true; b.receiveShadow = true;
+                        bushGrp.add(b);
+                    });
+                    g.add(bushGrp);
+                    windLeaves.push({ obj: bushGrp, phase: idx * 1.7, amp: 0.022 });
+                } else if (l.type === 'garden') {
+                    // 석재 테두리 화단
+                    const border = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.18, 1.64), stoneMat);
+                    border.position.y = 0.09; border.castShadow = true; border.receiveShadow = true;
+                    const bed = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.15, 1.44), soilMat);
+                    bed.position.y = 0.11; bed.receiveShadow = true;
+                    const grassTop = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.06, 1.36), bushMat);
+                    grassTop.position.y = 0.19; grassTop.receiveShadow = true;
+                    g.add(border, bed, grassTop);
+                    const flowerColors = [0xf472b6, 0xfbbf24, 0xfb7185, 0xc084fc];
+                    for (let i = 0; i < 8; i++) {
+                        const fm = new THREE.Mesh(
+                            new THREE.SphereGeometry(0.075, 6, 6),
+                            new THREE.MeshStandardMaterial({ color: flowerColors[i % flowerColors.length] })
+                        );
+                        fm.position.set((Math.random() - 0.5) * 1.08, 0.26, (Math.random() - 0.5) * 1.08);
+                        g.add(fm);
+                    }
+                }
+
+                landscapeGroup.add(g);
+            });
+        }
+
+        // 3D 문 / 창문 생성
+        function rebuild3DOpenings() {
+            while (openingsGroup.children.length > 0) {
+                openingsGroup.remove(openingsGroup.children[0]);
+            }
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.35 });
+            const woodDoorMat = new THREE.MeshStandardMaterial({ color: 0x8d5b3e, roughness: 0.65, metalness: 0.05 });
+            const handleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.85 });
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: 0xbae6fd, transparent: true, opacity: 0.52, roughness: 0.08, metalness: 0.1
+            });
+
+            state.openings.forEach(o => {
+                const g = new THREE.Group();
+                g.position.set(o.x, 0, o.y);
+                g.rotation.y = -o.angle;
+                const thick = state.wallThickness + 0.06;
+
+                if (o.type === 'door') {
+                    const dw = o.width || 0.95;
+                    const dh = Math.min(2.15, state.wallHeight - 0.15);
+                    // 문틀 좌/우/상
+                    const jambGeo = new THREE.BoxGeometry(0.06, dh, thick);
+                    const leftJamb = new THREE.Mesh(jambGeo, frameMat); leftJamb.position.set(-dw / 2, dh / 2, 0);
+                    const rightJamb = new THREE.Mesh(jambGeo, frameMat); rightJamb.position.set(dw / 2, dh / 2, 0);
+                    const topJamb = new THREE.Mesh(new THREE.BoxGeometry(dw + 0.06, 0.06, thick), frameMat); topJamb.position.set(0, dh, 0);
+                    // 문짝
+                    const panel = new THREE.Mesh(new THREE.BoxGeometry(dw - 0.06, dh - 0.03, thick - 0.04), woodDoorMat);
+                    panel.position.set(0, dh / 2, 0);
+                    panel.castShadow = true; panel.receiveShadow = true;
+                    // 손잡이 (양면)
+                    const knobGeo = new THREE.SphereGeometry(0.035, 10, 10);
+                    const knob1 = new THREE.Mesh(knobGeo, handleMat); knob1.position.set(dw / 2 - 0.14, 1.0, thick / 2);
+                    const knob2 = new THREE.Mesh(knobGeo, handleMat); knob2.position.set(dw / 2 - 0.14, 1.0, -thick / 2);
+                    g.add(leftJamb, rightJamb, topJamb, panel, knob1, knob2);
+                } else {
+                    const ww = o.width || 1.3;
+                    const wh = Math.min(1.25, state.wallHeight * 0.5);
+                    const sillY = 0.9;
+                    const frameThick = 0.05;
+                    const topF = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.06, frameThick, thick), frameMat); topF.position.set(0, sillY + wh, 0);
+                    const botF = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.08, frameThick + 0.02, thick + 0.04), frameMat); botF.position.set(0, sillY, 0);
+                    const leftF = new THREE.Mesh(new THREE.BoxGeometry(frameThick, wh, thick), frameMat); leftF.position.set(-ww / 2, sillY + wh / 2, 0);
+                    const rightF = new THREE.Mesh(new THREE.BoxGeometry(frameThick, wh, thick), frameMat); rightF.position.set(ww / 2, sillY + wh / 2, 0);
+                    const midF = new THREE.Mesh(new THREE.BoxGeometry(0.035, wh, thick * 0.7), frameMat); midF.position.set(0, sillY + wh / 2, 0);
+                    const glass = new THREE.Mesh(new THREE.BoxGeometry(ww - 0.04, wh - 0.04, thick + 0.01), glassMat);
+                    glass.position.set(0, sillY + wh / 2, 0);
+                    g.add(topF, botF, leftF, rightF, midF, glass);
+                }
+                openingsGroup.add(g);
+            });
+        }
+
+        // 3D 가구 생성
+        function rebuild3DFurnitures() {
+            while (furnitureGroup.children.length > 0) {
+                furnitureGroup.remove(furnitureGroup.children[0]);
+            }
+            const fabricMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+            const bedSheetMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
+            const blanketMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x92623a, roughness: 0.65 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.25 });
+
+            state.furnitures.forEach(f => {
+                const g = new THREE.Group();
+                g.position.set(f.x, 0, f.y);
+                g.rotation.y = -(f.rot || 0);
+
+                if (f.type === 'sofa') {
+                    const base = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.36, 0.85), fabricMat);
+                    base.position.y = 0.22; base.castShadow = true; base.receiveShadow = true;
+                    const back = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.52, 0.18), fabricMat);
+                    back.position.set(0, 0.56, -0.33); back.castShadow = true;
+                    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.38, 0.85), fabricMat);
+                    armL.position.set(-0.91, 0.42, 0); armL.castShadow = true;
+                    const armR = armL.clone(); armR.position.x = 0.91;
+                    g.add(base, back, armL, armR);
+                } else if (f.type === 'bed') {
+                    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.26, 2.06), woodMat);
+                    frame.position.y = 0.15; frame.castShadow = true; frame.receiveShadow = true;
+                    const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.22, 1.94), bedSheetMat);
+                    mattress.position.y = 0.36; mattress.castShadow = true; mattress.receiveShadow = true;
+                    const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.24, 1.25), blanketMat);
+                    blanket.position.set(0, 0.37, 0.35); blanket.castShadow = true;
+                    const pillow1 = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.12, 0.36), bedSheetMat);
+                    pillow1.position.set(-0.38, 0.52, -0.7);
+                    const pillow2 = pillow1.clone(); pillow2.position.x = 0.38;
+                    const headboard = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.95, 0.1), woodMat);
+                    headboard.position.set(0, 0.48, -1.0); headboard.castShadow = true;
+                    g.add(frame, mattress, blanket, pillow1, pillow2, headboard);
+                } else if (f.type === 'table') {
+                    const top = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.9), woodMat);
+                    top.position.y = 0.74; top.castShadow = true; top.receiveShadow = true;
+                    const legGeo = new THREE.BoxGeometry(0.06, 0.72, 0.06);
+                    [[-0.65, -0.36], [0.65, -0.36], [-0.65, 0.36], [0.65, 0.36]].forEach(([lx, lz]) => {
+                        const leg = new THREE.Mesh(legGeo, darkMat); leg.position.set(lx, 0.36, lz); leg.castShadow = true; g.add(leg);
+                    });
+                    // 의자 4개
+                    [[-0.4, -0.58], [0.4, -0.58], [-0.4, 0.58], [0.4, 0.58]].forEach(([cx, cz]) => {
+                        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.38), woodMat);
+                        seat.position.set(cx, 0.44, cz); seat.castShadow = true;
+                        g.add(seat);
+                    });
+                    g.add(top);
+                } else if (f.type === 'desk') {
+                    const top = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.65), woodMat);
+                    top.position.y = 0.74; top.castShadow = true; top.receiveShadow = true;
+                    const legGeo = new THREE.BoxGeometry(0.05, 0.72, 0.55);
+                    const legL = new THREE.Mesh(legGeo, darkMat); legL.position.set(-0.62, 0.36, 0); legL.castShadow = true;
+                    const legR = legL.clone(); legR.position.x = 0.62;
+                    const monitor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.34, 0.03), darkMat);
+                    monitor.position.set(0, 1.02, -0.18); monitor.castShadow = true;
+                    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.08), darkMat);
+                    stand.position.set(0, 0.82, -0.18);
+                    g.add(top, legL, legR, monitor, stand);
+                }
+
+                furnitureGroup.add(g);
+            });
+        }
+
+        // 시점 전환 함수
+        window.setCameraView = function(viewType) {
+            if (viewType === 'iso') {
+                camera.position.set(11, 11, 15);
+                controls.target.set(0, 0, 0);
+            } else if (viewType === 'top') {
+                camera.position.set(0, 24, 0.01);
+                controls.target.set(0, 0, 0);
+            } else if (viewType === 'eye') {
+                camera.position.set(0, 1.65, 5.5);
+                controls.target.set(0, 1.4, -2);
+            }
+            controls.update();
+        };
+
+        window.setTimeOfDay = function(hour) {
+            state.timeOfDay = hour;
+            document.getElementById('slider-time').value = hour;
+            updateSunAndSky(hour);
+        };
+
+        let lastTime = performance.now();
+        function animate3D() {
+            requestAnimationFrame(animate3D);
+            const now = performance.now();
+            const dt = (now - lastTime) / 1000;
+            lastTime = now;
+            const elapsed = now * 0.001;
+
+            if (skyUniforms) skyUniforms.uTime.value = elapsed;
+
+            // 바람에 흔들리는 조경 애니메이션
+            for (let i = 0; i < windLeaves.length; i++) {
+                const wl = windLeaves[i];
+                wl.obj.rotation.z = Math.sin(elapsed * 1.4 + wl.phase) * wl.amp;
+                wl.obj.rotation.x = Math.cos(elapsed * 1.1 + wl.phase) * (wl.amp * 0.6);
+            }
+
+            if (state.isTimePlaying) {
+                let nextHour = state.timeOfDay + dt * 1.2;
+                if (nextHour >= 24) nextHour -= 24;
+                document.getElementById('slider-time').value = nextHour;
+                updateSunAndSky(nextHour);
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // ==========================================
+        // 6. 샘플 도면 데이터 (조경 포함)
+        // ==========================================
+        const SAMPLES = {
+            studio: {
+                walls: [
+                    { id: 1, x1: -3.5, y1: -3, x2: 3.5, y2: -3 },
+                    { id: 2, x1: 3.5, y1: -3, x2: 3.5, y2: 3 },
+                    { id: 3, x1: 3.5, y1: 3, x2: 1, y2: 3 },
+                    { id: 4, x1: -0.5, y1: 3, x2: -3.5, y2: 3 },
+                    { id: 5, x1: -3.5, y1: 3, x2: -3.5, y2: -3 },
+                    { id: 6, x1: -3.5, y1: 0, x2: -1.5, y2: 0 },
+                    { id: 7, x1: -1.5, y1: 0, x2: -1.5, y2: 1.5 }
+                ],
+                landscapes: [
+                    { id: 101, type: 'broadleaf', x: -5.5, y: -2.5, scale: 1.1, rot: 0.4 },
+                    { id: 102, type: 'pine', x: 5.5, y: -2.0, scale: 1.0, rot: 1.2 },
+                    { id: 103, type: 'bush', x: -4.5, y: 2.5, scale: 1.0, rot: 0.2 },
+                    { id: 104, type: 'garden', x: 2.5, y: 4.5, scale: 1.0, rot: 0 }
+                ]
+            },
+            apartment: {
+                walls: [
+                    { id: 10, x1: -5, y1: -3.5, x2: 5, y2: -3.5 },
+                    { id: 11, x1: 5, y1: -3.5, x2: 5, y2: 3.5 },
+                    { id: 12, x1: 5, y1: 3.5, x2: 1, y2: 3.5 },
+                    { id: 13, x1: -1, y1: 3.5, x2: -5, y2: 3.5 },
+                    { id: 14, x1: -5, y1: 3.5, x2: -5, y2: -3.5 },
+                    { id: 15, x1: -1.5, y1: -3.5, x2: -1.5, y2: 0.5 },
+                    { id: 16, x1: -5, y1: 0.5, x2: -3, y2: 0.5 },
+                    { id: 17, x1: 2, y1: -3.5, x2: 2, y2: 0.5 },
+                    { id: 18, x1: 5, y1: 0.5, x2: 3.5, y2: 0.5 }
+                ],
+                landscapes: [
+                    { id: 201, type: 'broadleaf', x: -7, y: -2, scale: 1.15, rot: 0.5 },
+                    { id: 202, type: 'broadleaf', x: 7, y: 2, scale: 0.95, rot: 2.1 },
+                    { id: 203, type: 'pine', x: 7, y: -3, scale: 1.1, rot: 0.8 },
+                    { id: 204, type: 'garden', x: -3.5, y: 5, scale: 1.0, rot: 0 },
+                    { id: 205, type: 'bush', x: 3.5, y: 5, scale: 1.1, rot: 1.0 }
+                ]
+            },
+            office: {
+                walls: [
+                    { id: 20, x1: -6, y1: -4, x2: 6, y2: -4 },
+                    { id: 21, x1: 6, y1: -4, x2: 6, y2: 4 },
+                    { id: 22, x1: 6, y1: 4, x2: 1, y2: 4 },
+                    { id: 23, x1: -1, y1: 4, x2: -6, y2: 4 },
+                    { id: 24, x1: -6, y1: 4, x2: -6, y2: -4 },
+                    { id: 25, x1: -2, y1: -4, x2: -2, y2: -1 },
+                    { id: 26, x1: -6, y1: -1, x2: -3.5, y2: -1 },
+                    { id: 27, x1: 2.5, y1: -4, x2: 2.5, y2: -1 },
+                    { id: 28, x1: 2.5, y1: -1, x2: 4.5, y2: -1 }
+                ],
+                landscapes: [
+                    { id: 301, type: 'pine', x: -8, y: -3.5, scale: 1.2, rot: 0.2 },
+                    { id: 302, type: 'pine', x: 8, y: -3.5, scale: 1.15, rot: 1.4 },
+                    { id: 303, type: 'garden', x: -3.5, y: 5.5, scale: 1.0, rot: 0 },
+                    { id: 304, type: 'garden', x: 3.5, y: 5.5, scale: 1.0, rot: 0 }
+                ]
+            }
+        };
+
+        window.loadSample = function(key) {
+            state.walls = SAMPLES[key].walls.map(w => ({ ...w, id: Date.now() + Math.random() }));
+            state.openings = [];
+            state.furnitures = [];
+            state.landscapes = SAMPLES[key].landscapes.map(l => ({ ...l, id: Date.now() + Math.random() }));
+            render2D();
+            rebuild3DWalls();
+            rebuild3DOpenings();
+            rebuild3DFurnitures();
+            rebuild3DLandscapes();
+            setCameraView('iso');
+            const names = { studio: '원룸', apartment: '투룸/소형 아파트', office: '오픈형 오피스' };
+            showToast(`${names[key]} 샘플 도면 및 조경을 불러왔습니다.`, 'success');
+        };
+
+        // ==========================================
+        // 7. UI 버튼 및 컨트롤 이벤트 바인딩
+        // ==========================================
+        const status2d = document.getElementById('status-2d');
+        const toolButtons = {
+            draw: { el: document.getElementById('btn-tool-draw'), cls: 'active', msg: '<span class="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span> 마우스를 클릭하고 드래그하여 벽을 그리세요.' },
+            erase: { el: document.getElementById('btn-tool-erase'), cls: 'active', msg: '<span class="w-2 h-2 rounded-full bg-rose-400 animate-pulse"></span> 삭제할 벽, 문/창문, 가구 또는 조경 요소를 클릭하세요.' },
+            broadleaf: { el: document.getElementById('btn-tool-broadleaf'), cls: 'active-landscape', msg: '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> 도면 위를 클릭하여 활엽수를 심으세요.' },
+            pine: { el: document.getElementById('btn-tool-pine'), cls: 'active-landscape', msg: '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> 도면 위를 클릭하여 소나무(침엽수)를 심으세요.' },
+            bush: { el: document.getElementById('btn-tool-bush'), cls: 'active-landscape', msg: '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> 도면 위를 클릭하여 관목/덤불을 배치하세요.' },
+            garden: { el: document.getElementById('btn-tool-garden'), cls: 'active-landscape', msg: '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> 도면 위를 클릭하여 정원/화단을 배치하세요.' },
+            door: { el: document.getElementById('btn-tool-door'), cls: 'active-opening', msg: '<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> 벽 위를 클릭하여 문을 배치하세요.' },
+            window: { el: document.getElementById('btn-tool-window'), cls: 'active-opening', msg: '<span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span> 벽 위를 클릭하여 창문을 배치하세요.' },
+            sofa: { el: document.getElementById('btn-tool-sofa'), cls: 'active-furniture', msg: '<span class="w-2 h-2 rounded-full bg-violet-400 animate-pulse"></span> 클릭하여 소파를 배치하세요. (R키: 90° 회전)' },
+            bed: { el: document.getElementById('btn-tool-bed'), cls: 'active-furniture', msg: '<span class="w-2 h-2 rounded-full bg-violet-400 animate-pulse"></span> 클릭하여 침대를 배치하세요. (R키: 90° 회전)' },
+            table: { el: document.getElementById('btn-tool-table'), cls: 'active-furniture', msg: '<span class="w-2 h-2 rounded-full bg-violet-400 animate-pulse"></span> 클릭하여 식탁을 배치하세요. (R키: 90° 회전)' },
+            desk: { el: document.getElementById('btn-tool-desk'), cls: 'active-furniture', msg: '<span class="w-2 h-2 rounded-full bg-violet-400 animate-pulse"></span> 클릭하여 책상을 배치하세요. (R키: 90° 회전)' }
+        };
+
+        function setTool(toolKey) {
+            state.tool = toolKey;
+            Object.entries(toolButtons).forEach(([k, info]) => {
+                info.el.classList.remove('active', 'active-landscape', 'active-opening', 'active-furniture');
+                if (k === toolKey) info.el.classList.add(info.cls);
+            });
+            container2d.style.cursor = toolKey === 'erase' ? 'pointer' : 'crosshair';
+            status2d.innerHTML = toolButtons[toolKey].msg;
+            render2D();
+        }
+
+        // 모든 2D 도구 버튼 클릭 이벤트 연결
+        Object.entries(toolButtons).forEach(([k, info]) => {
+            if (info.el) info.el.addEventListener('click', () => setTool(k));
+        });
+
+        // 재질 선택 (벽 / 바닥)
+        const selectWallMat = document.getElementById('select-wall-mat');
+        if (selectWallMat) {
+            selectWallMat.addEventListener('change', (e) => {
+                state.wallMaterial = e.target.value;
+                rebuild3DWalls();
+                showToast('벽 재질이 변경되었습니다.', 'info');
+            });
+        }
+        const selectFloorMat = document.getElementById('select-floor-mat');
+        if (selectFloorMat) {
+            selectFloorMat.addEventListener('change', (e) => {
+                state.floorMaterial = e.target.value;
+                if (floorMesh) floorMesh.material = getFloorMaterial();
+                showToast('바닥 재질이 변경되었습니다.', 'info');
+            });
+        }
+
+        // 노출, 시간대, 자동 재생, PNG 캡처 연결
+        const sliderExposure = document.getElementById('slider-exposure');
+        if (sliderExposure) {
+            sliderExposure.addEventListener('input', (e) => {
+                if (renderer) renderer.toneMappingExposure = parseFloat(e.target.value);
+            });
+        }
+        const sliderTime = document.getElementById('slider-time');
+        if (sliderTime) {
+            sliderTime.addEventListener('input', (e) => {
+                updateSunAndSky(parseFloat(e.target.value));
+            });
+        }
+        const btnTimePlay = document.getElementById('btn-time-play');
+        if (btnTimePlay) {
+            btnTimePlay.addEventListener('click', () => {
+                state.isTimePlaying = !state.isTimePlaying;
+                btnTimePlay.innerHTML = state.isTimePlaying
+                    ? '<i data-lucide="pause" class="w-3.5 h-3.5"></i>'
+                    : '<i data-lucide="play" class="w-3.5 h-3.5"></i>';
+                btnTimePlay.classList.toggle('bg-blue-600', state.isTimePlaying);
+                lucide.createIcons();
+            });
+        }
+        const btnCapturePng = document.getElementById('btn-capture-png');
+        if (btnCapturePng) {
+            btnCapturePng.addEventListener('click', () => {
+                try {
+                    renderer.render(scene, camera);
+                    const url = renderer.domElement.toDataURL('image/png');
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `plan3d-render-${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.png`;
+                    a.click();
+                    showToast('현재 3D 화면이 PNG로 저장되었습니다.', 'success');
+                } catch (err) {
+                    showToast('캡처 중 오류가 발생했습니다.', 'error');
+                }
+            });
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') {
+                state.furnitureRot = (state.furnitureRot + Math.PI / 2) % (Math.PI * 2);
+                showToast(`가구 회전 각도: ${Math.round(state.furnitureRot * 180 / Math.PI)}°`, 'info');
+            }
+        });
+
+        let currentResultDataUrl = null;
+        let currentAiSourceBase64 = null;
+        let currentAiMode = 'arch'; // 'arch' | 'interior'
+
+        const aiModal = document.getElementById('ai-render-modal');
+        const aiSourceImg = document.getElementById('ai-source-img');
+        const aiResultImg = document.getElementById('ai-result-img');
+        const aiResultPlaceholder = document.getElementById('ai-result-placeholder');
+        const aiLoadingOverlay = document.getElementById('ai-loading-overlay');
+        const aiStyleSelect = document.getElementById('ai-style-select');
+        const aiPromptInput = document.getElementById('ai-prompt-input');
+        const aiInteriorBox = document.getElementById('ai-interior-box');
+        const aiInteriorConcept = document.getElementById('ai-interior-concept');
+        const aiModeHint = document.getElementById('ai-mode-hint');
+        const btnAiModeArch = document.getElementById('btn-ai-mode-arch');
+        const btnAiModeInterior = document.getElementById('btn-ai-mode-interior');
+        const btnAiGenerate = document.getElementById('btn-ai-generate');
+        const btnAiDownload = document.getElementById('btn-ai-download');
+
+        function buildAiPrompt() {
+            const styleMap = {
+                modern: 'modern minimalist architecture, large glass windows, clean lines, subtle indirect LED lighting',
+                nordic: 'scandinavian warm wood architecture, soft natural daylight, cozy atmosphere',
+                brutalist: 'luxury exposed concrete architecture, architectural photography, dramatic shadows',
+                resort: 'nature-friendly resort villa, lush tropical and garden landscaping, serene atmosphere'
+            };
+            const timeDesc = state.timeOfDay < 6 || state.timeOfDay >= 20 ? 'nighttime with warm interior lights glowing' :
+                             state.timeOfDay < 9 ? 'golden morning sunlight' :
+                             state.timeOfDay >= 17 ? 'warm sunset golden hour light' : 'bright clear daylight';
+
+            if (currentAiMode === 'interior') {
+                const concept = (aiInteriorConcept?.value || '').trim() || '따뜻한 우드톤과 간접조명이 어우러진 모던 미니멀 인테리어';
+                aiPromptInput.value = `Photorealistic interior design photography based strictly on the provided 3D room layout and furniture positions. Interior concept: ${concept}. Keep the exact room perspective, walls, doors, windows, and furniture placement. Lighting: ${timeDesc}. Ultra detailed textures, realistic soft shadows, global illumination, magazine quality architectural digest photo, 8k resolution.`;
+            } else {
+                const styleDesc = styleMap[aiStyleSelect?.value || 'modern'];
+                aiPromptInput.value = `Photorealistic architectural visualization photograph based strictly on the provided 3D model composition, walls, openings, and landscaping. Style: ${styleDesc}. Wall material: ${state.wallMaterial}, floor: ${state.floorMaterial}. Lighting: ${timeDesc}. Realistic PBR textures, crisp details, natural sky and shadows, professional DSLR photography, 8k.`;
+            }
+        }
+
+        function setAiMode(mode) {
+            currentAiMode = mode;
+            if (mode === 'interior') {
+                btnAiModeInterior.className = 'px-3 py-1 rounded-md text-xs font-semibold bg-violet-600 text-white transition-all flex items-center gap-1.5';
+                btnAiModeArch.className = 'px-3 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white transition-all flex items-center gap-1.5';
+                aiInteriorBox.classList.remove('hidden');
+                aiInteriorBox.classList.add('flex');
+                aiModeHint.textContent = '입력한 컨셉을 현재 3D 실내 구조·가구 배치에 맞춰 실사로 변환합니다.';
+            } else {
+                btnAiModeArch.className = 'px-3 py-1 rounded-md text-xs font-semibold bg-fuchsia-600 text-white transition-all flex items-center gap-1.5';
+                btnAiModeInterior.className = 'px-3 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white transition-all flex items-center gap-1.5';
+                aiInteriorBox.classList.add('hidden');
+                aiInteriorBox.classList.remove('flex');
+                aiModeHint.textContent = '현재 3D 구도와 조경·시간대를 살려 외관 실사 사진을 생성합니다.';
+            }
+            buildAiPrompt();
+        }
+
+        if (btnAiModeArch) btnAiModeArch.addEventListener('click', () => setAiMode('arch'));
+        if (btnAiModeInterior) btnAiModeInterior.addEventListener('click', () => setAiMode('interior'));
+        if (aiInteriorConcept) aiInteriorConcept.addEventListener('input', buildAiPrompt);
+        document.querySelectorAll('.interior-chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+                aiInteriorConcept.value = chip.getAttribute('data-concept') || '';
+                buildAiPrompt();
+            });
+        });
+
+        const btnAiRender = document.getElementById('btn-ai-render');
+        if (btnAiRender) {
+            btnAiRender.addEventListener('click', () => {
+                try {
+                    renderer.render(scene, camera);
+                    const dataUrl = renderer.domElement.toDataURL('image/png');
+                    aiSourceImg.src = dataUrl;
+                    currentAiSourceBase64 = dataUrl.split(',')[1];
+                    buildAiPrompt();
+                    aiModal.classList.remove('hidden');
+                    aiModal.classList.add('flex');
+                    lucide.createIcons();
+                } catch (err) {
+                    showToast('3D 화면 캡처 중 오류가 발생했습니다.', 'error');
+                }
+            });
+        }
+
+        const btnAiClose = document.getElementById('btn-ai-close');
+        if (btnAiClose) {
+            btnAiClose.addEventListener('click', () => {
+                aiModal.classList.add('hidden');
+                aiModal.classList.remove('flex');
+            });
+        }
+
+        const btnAiRefreshPrompt = document.getElementById('btn-ai-refresh-prompt');
+        if (btnAiRefreshPrompt) btnAiRefreshPrompt.addEventListener('click', buildAiPrompt);
+        if (aiStyleSelect) aiStyleSelect.addEventListener('change', buildAiPrompt);
+
+        if (btnAiGenerate) {
+            btnAiGenerate.addEventListener('click', async () => {
+                if (!currentAiSourceBase64) {
+                    showToast('먼저 3D 화면을 캡처해주세요.', 'error');
+                    return;
+                }
+                const prompt = (aiPromptInput.value || '').trim();
+                if (!prompt) {
+                    showToast('프롬프트를 입력해주세요.', 'info');
+                    return;
+                }
+
+                aiLoadingOverlay.classList.remove('hidden');
+                aiLoadingOverlay.classList.add('flex');
+                btnAiGenerate.disabled = true;
+
+                try {
+                    const apiKey = "";
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
+                    const payload = {
+                        contents: [{
+                            role: 'user',
+                            parts: [
+                                { text: prompt },
+                                {
+                                    inlineData: {
+                                        mimeType: 'image/png',
+                                        data: currentAiSourceBase64
+                                    }
+                                }
+                            ]
+                        }],
+                        generationConfig: {
+                            responseModalities: ['TEXT', 'IMAGE']
+                        }
+                    };
+
+                    const res = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const result = await res.json();
+                    const imgPart = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+
+                    if (!imgPart?.inlineData?.data) {
+                        throw new Error('이미지 생성 결과가 비어 있습니다.');
+                    }
+
+                    currentResultDataUrl = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
+                    aiResultImg.src = currentResultDataUrl;
+                    aiResultImg.classList.remove('hidden');
+                    aiResultPlaceholder.classList.add('hidden');
+                    btnAiDownload.classList.remove('hidden');
+                    btnAiDownload.classList.add('flex');
+                    showToast(`${currentAiMode === 'interior' ? '인테리어' : '건축 외관'} 실사 렌더링이 완료되었습니다!`, 'success');
+                } catch (err) {
+                    showToast('AI 실사 렌더링 호출 중 오류가 발생했습니다.', 'error');
+                } finally {
+                    aiLoadingOverlay.classList.add('hidden');
+                    aiLoadingOverlay.classList.remove('flex');
+                    btnAiGenerate.disabled = false;
+                }
+            });
+        }
+
+        if (btnAiDownload) {
+            btnAiDownload.addEventListener('click', () => {
+                if (!currentResultDataUrl) return;
+                const a = document.createElement('a');
+                a.href = currentResultDataUrl;
+                a.download = `plan3d-ai-${currentAiMode}-${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.png`;
+                a.click();
+                showToast('AI 실사 이미지가 저장되었습니다.', 'success');
+            });
+        }
+        // 벽 높이/두께 슬라이더
+        document.getElementById('slider-height').addEventListener('input', (e) => {
+            state.wallHeight = parseFloat(e.target.value);
+            document.getElementById('val-height').textContent = `${state.wallHeight.toFixed(1)}m`;
+            rebuild3DWalls();
+        });
+
+        document.getElementById('slider-thickness').addEventListener('input', (e) => {
+            state.wallThickness = parseFloat(e.target.value);
+            document.getElementById('val-thickness').textContent = `${state.wallThickness.toFixed(2)}m`;
+            render2D();
+            rebuild3DWalls();
+        });
+
+        // 초기화 모달
+        const confirmModal = document.getElementById('confirm-modal');
+        document.getElementById('btn-clear').addEventListener('click', () => {
+            if (state.walls.length === 0 && state.landscapes.length === 0) return;
+            confirmModal.classList.remove('hidden');
+            confirmModal.classList.add('flex');
+        });
+        document.getElementById('btn-modal-cancel').addEventListener('click', () => {
+            confirmModal.classList.add('hidden');
+            confirmModal.classList.remove('flex');
+        });
+        document.getElementById('btn-modal-confirm').addEventListener('click', () => {
+            state.walls = [];
+            state.openings = [];
+            state.furnitures = [];
+            state.landscapes = [];
+            render2D();
+            rebuild3DWalls();
+            rebuild3DOpenings();
+            rebuild3DFurnitures();
+            rebuild3DLandscapes();
+            confirmModal.classList.add('hidden');
+            confirmModal.classList.remove('flex');
+            showToast('모든 도면과 객체가 초기화되었습니다.', 'info');
+        });
+
+        // JSON 저장 (문/창문/가구/조경 데이터 포함)
+        document.getElementById('btn-save-json').addEventListener('click', () => {
+            const data = {
+                version: "2.1",
+                wallHeight: state.wallHeight,
+                wallThickness: state.wallThickness,
+                wallMaterial: state.wallMaterial,
+                floorMaterial: state.floorMaterial,
+                walls: state.walls,
+                openings: state.openings,
+                furnitures: state.furnitures,
+                landscapes: state.landscapes
+            };
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `plan3d-${new Date().toISOString().slice(0,10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('도면 및 조경 데이터가 JSON으로 저장되었습니다.', 'success');
+        });
+
+        // JSON 불러오기
+        document.getElementById('input-load-json').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                try {
+                    const data = JSON.parse(evt.target.result);
+                    if (Array.isArray(data.walls)) {
+                        state.walls = data.walls;
+                        state.openings = Array.isArray(data.openings) ? data.openings : [];
+                        state.furnitures = Array.isArray(data.furnitures) ? data.furnitures : [];
+                        state.landscapes = Array.isArray(data.landscapes) ? data.landscapes : [];
+                        if (data.wallHeight) {
+                            state.wallHeight = data.wallHeight;
+                            document.getElementById('slider-height').value = data.wallHeight;
+                            document.getElementById('val-height').textContent = `${data.wallHeight.toFixed(1)}m`;
+                        }
+                        if (data.wallThickness) {
+                            state.wallThickness = data.wallThickness;
+                            document.getElementById('slider-thickness').value = data.wallThickness;
+                            document.getElementById('val-thickness').textContent = `${data.wallThickness.toFixed(2)}m`;
+                        }
+                        if (data.wallMaterial) {
+                            state.wallMaterial = data.wallMaterial;
+                            document.getElementById('select-wall-mat').value = data.wallMaterial;
+                        }
+                        if (data.floorMaterial) {
+                            state.floorMaterial = data.floorMaterial;
+                            document.getElementById('select-floor-mat').value = data.floorMaterial;
+                            floorMesh.material = getFloorMaterial();
+                        }
+                        render2D();
+                        rebuild3DWalls();
+                        rebuild3DOpenings();
+                        rebuild3DFurnitures();
+                        rebuild3DLandscapes();
+                        showToast('JSON 도면을 성공적으로 불러왔습니다.', 'success');
+                    } else {
+                        throw new Error('올바르지 않은 형식');
+                    }
+                } catch (err) {
+                    showToast('파일을 읽는 중 오류가 발생했습니다.', 'error');
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        });
+
+        // OBJ 3D 모델 내보내기 (벽 + 문/창문 + 가구 + 조경 포함)
+        document.getElementById('btn-export-obj').addEventListener('click', () => {
+            if (state.walls.length === 0 && state.landscapes.length === 0 && state.furnitures.length === 0) {
+                showToast('내보낼 3D 데이터가 없습니다.', 'error');
+                return;
+            }
+            const exportGrp = new THREE.Group();
+            exportGrp.add(wallsGroup.clone());
+            exportGrp.add(openingsGroup.clone());
+            exportGrp.add(furnitureGroup.clone());
+            exportGrp.add(landscapeGroup.clone());
+            const exporter = new THREE.OBJExporter();
+            const result = exporter.parse(exportGrp);
+            const blob = new Blob([result], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `plan3d-model-${new Date().toISOString().slice(0,10)}.obj`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('3D 모델(.obj) 파일이 다운로드되었습니다.', 'success');
+        });
+
+        // ==========================================
+        // 7. 앱 초기화
+        // ==========================================
+        window.addEventListener('resize', () => {
+            resize2D();
+            resize3D();
+        });
+
+        window.onload = () => {
+            lucide.createIcons();
+            init3D();
+            resize2D();
+            // 시작 시 기본 원룸 샘플 도면 로드
+            loadSample('studio');
+        };
+    </script>
+</body>
+</html>
